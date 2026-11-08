@@ -31,6 +31,15 @@ if (!process.env.WRANGLER_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE) {
 export default defineWorkersConfig({
   test: {
     globals: true,
+    // 2026-11-08 — These integration tests talk to a real local Postgres
+    // through Hyperdrive and issue real passcreator-shaped HTTP calls, so a
+    // single test legitimately takes 2-5s. Vitest's default 5s timeout left
+    // no headroom: the suite was observed failing ~1 in 6 runs with
+    // "Test timed out in 5000ms" on a loaded Windows host, BEFORE this
+    // feature added any tests. 30s removes the flake without hiding a
+    // genuine hang (a hung test still fails at 30s).
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
     poolOptions: {
       workers: {
         singleWorker: true,
@@ -99,6 +108,14 @@ export default defineWorkersConfig({
       // `spendTier` above: the generic trailing-slash alias only
       // resolves `import type` (erased at compile time).
       '@saome/shared/logic/membershipTier': path.resolve(__dirname, '../../packages/shared/logic/membershipTier.ts'),
+      // 2026-11-07 — multipass tier resolution + the three multipass
+      // face-field formatters (shared between the Wallet payload and
+      // the editor preview). Value imports need an EXPLICIT `.ts`
+      // entry for the same reason as `spendTier` above: the generic
+      // trailing-slash alias only resolves `import type` (erased at
+      // compile time). Declared BEFORE the generic entries per
+      // Rule 016 (vite alias is prefix-matching, first match wins).
+      '@saome/shared/logic/multipassTier': path.resolve(__dirname, '../../packages/shared/logic/multipassTier.ts'),
       '@saome/shared/schemas/passValues': path.resolve(__dirname, '../../packages/shared/schemas/passValues.ts'),
       '@saome/shared/schemas/': path.resolve(__dirname, '../../packages/shared/schemas/'),
       '@saome/shared/schemas': path.resolve(__dirname, '../../packages/shared/schemas/index.ts'),

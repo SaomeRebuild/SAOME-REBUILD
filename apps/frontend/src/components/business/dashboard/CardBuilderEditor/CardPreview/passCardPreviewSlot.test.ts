@@ -27,6 +27,11 @@ import {
 } from './passCardPreviewSlot';
 import { BALANCE_PREVIEW_AMOUNTS } from '@saome/shared/constants/balancePreview';
 import { GIFT_POINTS_PREVIEW_VALUE } from '@saome/shared/constants/gift-card';
+import {
+  formatMultipassPointsToNextTier,
+  formatMultipassRewardContent,
+  resolveMultipassTier,
+} from '@saome/shared/logic/multipassTier';
 
 // Translator that returns the key as text. Matches the `vi.mock('react-i18next')`
 // pattern used in editor / library component tests, so assertions read against
@@ -668,5 +673,125 @@ describe('deriveTemplateOverrides + resolveSlot — regression baseline (2026-10
     });
     expect(slot.value).toBe('嗯嗯');
     expect(slot.label).toBe('fieldPreview.memberLevel.label');
+  });
+});
+
+/**
+ * Multipass card preview — parity with the issued pass (2026-11-07).
+ *
+ * The three multipass slots used to render STATIC i18n demo strings
+ * ("1次" / "2次集滿" / an amount template). The preview therefore
+ * disagreed with the pass the tenant actually receives.
+ *
+ * These tests pin the parity: the preview renders the SAME strings
+ * `formatPassValues` (the backend's Wallet payload) produces, because
+ * both call the SAME shared formatter.
+ */
+describe('multipass card preview — parity with the issued pass', () => {
+  /** A welcome tier (0 stamps) plus a VIP tier at 5 stamps. */
+  const TIERS = [
+    { name: '新戶禮', stampsNeeded: 0, rewardType: 'amount_off' as const, rewardValue: 10 },
+    { name: 'VIP', stampsNeeded: 5, rewardType: 'percent_off' as const, rewardValue: 15 },
+  ];
+
+  it('the preview shows the INITIAL issuance state (0 stamps)', () => {
+    const slot = resolveSlot(tKey, {
+      field: 'multipassCompleted',
+      cardType: 'multipass',
+      currency: 'TWD',
+      language: 'zh-TW',
+      multipassTiers: TIERS,
+    });
+    expect(slot.value).toBe('0次');
+    expect(slot.label).toBe('fieldPreview.multipassCompleted.label');
+  });
+
+  it('the "To Next Tier" preview equals the shared formatter output', () => {
+    // The preview has no holder, so it shows the gap from zero to the
+    // next tier's threshold — exactly what the backend computes for a
+    // freshly issued pass.
+    const expected = formatMultipassPointsToNextTier(
+      resolveMultipassTier(TIERS, 0).stampsToNextTier,
+      'zh-TW',
+    );
+    const slot = resolveSlot(tKey, {
+      field: 'multipassPointsToNextTier',
+      cardType: 'multipass',
+      currency: 'TWD',
+      language: 'zh-TW',
+      multipassTiers: TIERS,
+    });
+    expect(slot.value).toBe(expected);
+    expect(slot.value).toBe('5次集滿');
+  });
+
+  it('the "Reward" preview equals the shared formatter output', () => {
+    const expected = formatMultipassRewardContent(TIERS[0], 'TWD', 'zh-TW');
+    const slot = resolveSlot(tKey, {
+      field: 'multipassRewardContent',
+      cardType: 'multipass',
+      currency: 'TWD',
+      language: 'zh-TW',
+      multipassTiers: TIERS,
+    });
+    expect(slot.value).toBe(expected);
+    expect(slot.value).toBe('10元折扣');
+  });
+
+  it('the preview follows the TEMPLATE language, not the reader locale', () => {
+    const completed = resolveSlot(tKey, {
+      field: 'multipassCompleted',
+      cardType: 'multipass',
+      currency: 'TWD',
+      language: 'en',
+      multipassTiers: TIERS,
+    });
+    expect(completed.value).toBe('0x');
+
+    const reward = resolveSlot(tKey, {
+      field: 'multipassRewardContent',
+      cardType: 'multipass',
+      currency: 'TWD',
+      language: 'en',
+      multipassTiers: TIERS,
+    });
+    expect(reward.value).toBe('NT$10 off');
+  });
+
+  it('the template-library preview derives the same values from settings', () => {
+    // The library-side caller (`TemplateCardPreview.tsx`) sources the
+    // ladder from the saved `settings` blob via
+    // `deriveTemplateOverrides` — it must produce the same values as
+    // the editor-side caller.
+    const overrides = deriveTemplateOverrides({
+      multipassTiers: [
+        { name: '新戶禮', stampsNeeded: 0, rewardType: 'amount_off', rewardValue: 10 },
+        { name: 'VIP', stampsNeeded: 5, rewardType: 'percent_off', rewardValue: 15 },
+      ],
+    });
+    const reward = resolveSlot(tKey, {
+      field: 'multipassRewardContent',
+      cardType: 'multipass',
+      currency: 'TWD',
+      language: 'zh-TW',
+      ...overrides,
+    });
+    expect(reward.value).toBe('10元折扣');
+  });
+
+  it('drops a half-configured tier instead of rendering a broken reward', () => {
+    // A tier with no reward type cannot render a reward string — the
+    // shared normaliser drops it, so the slot stays empty.
+    const overrides = deriveTemplateOverrides({
+      multipassTiers: [{ name: '未設定', stampsNeeded: 0, rewardType: null, rewardValue: null }],
+    });
+    const reward = resolveSlot(tKey, {
+      field: 'multipassRewardContent',
+      cardType: 'multipass',
+      currency: 'TWD',
+      language: 'zh-TW',
+      ...overrides,
+    });
+    expect(reward.value).toBe('');
   });
 });

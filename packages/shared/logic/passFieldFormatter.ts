@@ -72,6 +72,13 @@ import {
   type ResolvedSpendTier,
 } from './spendTier';
 import { formatVisitCount } from './visitCount';
+import {
+  formatMultipassCompleted,
+  formatMultipassPointsToNextTier,
+  formatMultipassRewardContent,
+  resolveMultipassTier,
+  type MultipassTierConfig,
+} from './multipassTier';
 
 /**
  * The Passcreator per-pass value payload.
@@ -117,8 +124,18 @@ export interface PasscreatorPassValues {
  *     configuration, not just the holder's snapshot. They are a
  *     template-mapping concern.
  *   - Template-derived stamp values (`totalStamps`, `stampsRemaining`,
- *     `availableRewards`, `multipassCompleted`) — see the long note
- *     below.
+ *     `availableRewards`) — see the long note below.
+ *
+ * 2026-11-07 — the MULTIPASS family (`multipassCompleted`,
+ * `multipassPointsToNextTier`, `multipassRewardContent`) is ALSO
+ * absent from this map, and deliberately so. All three are
+ * "number + unit" packs or unit-carrying strings whose derivation
+ * needs the template's tier ladder (`settings.multipassTiers`), not
+ * just the holder's snapshot. The values are produced by the
+ * multipass branch of `formatPassValues` below — via
+ * `logic/multipassTier.ts` — exactly like `visitCount` and the
+ * discount slots. Adding them here would make the generic loop
+ * overwrite the formatted string with a bare number.
  *
  * 2026-10-27 — `accumulatedSpendDiscount` was REMOVED from this map.
  *
@@ -145,11 +162,10 @@ export interface PasscreatorPassValues {
  *
  * WHY THE STAMP FAMILY IS EXCLUDED
  *
- * `totalStamps` (總印章數), `stampsRemaining` (還差幾個章),
- * `availableRewards` (可用獎勵) and `multipassCompleted` (累積已滿)
- * all LOOK like stamp counters, but each one promises a DERIVED
- * quantity whose derivation needs inputs this formatter does not
- * receive:
+ * `totalStamps` (總印章數), `stampsRemaining` (還差幾個章) and
+ * `availableRewards` (可用獎勵) all LOOK like stamp counters, but each
+ * one promises a DERIVED quantity whose derivation needs inputs this
+ * formatter does not receive:
  *
  *   - `totalStamps` is the card's grid CAPACITY (rows × stamps per
  *     row) — a TEMPLATE constant, identical for every holder of that
@@ -166,14 +182,18 @@ export interface PasscreatorPassValues {
  *     incremented when a reward threshold was crossed. Which rule
  *     applies is Scanner-phase business semantics — see
  *     `runs/plans/2026-10-24-pass-scanner-event-semantics.md`.
- *   - `multipassCompleted` is a tier-progress quantity derived from
- *     the multipass tier thresholds.
  *
  * Mapping them to the raw `stampCount` would put the COLLECTED count
  * into a slot that promises "how many more are needed" — the holder
  * would read "3 stamps remaining" when they have 3 of 10 collected.
  * A wrong number on a live Wallet card is worse than an unset slot,
  * so these stay out of the map until their derivation is specified.
+ *
+ * 2026-11-07 — `multipassCompleted` was REMOVED from that list
+ * because its derivation IS now specified: the multipass branch of
+ * `formatPassValues` below resolves it against the template's tier
+ * ladder via `logic/multipassTier.ts`. It is no longer a bare
+ * metric read.
  *
  * The header `balance` slot is unaffected: it reads `stampCount`
  * through `HEADER_BALANCE_METRIC` (a separate, exact mapping — the
@@ -201,6 +221,20 @@ const DISCOUNT_FACE_FIELDS: ReadonlySet<CardFieldKey> = new Set([
   'discountTierBracket',
   'pointsToNextTierDiscount',
   'accumulatedSpendDiscount',
+]);
+
+/**
+ * The multipass card's three display face fields.
+ *
+ * Handled by the multipass branch of `formatPassValues` (they show
+ * derived, unit-carrying display strings) rather than by the generic
+ * `FACE_FIELD_METRIC` lookup — the same reason the discount slots
+ * are skipped there.
+ */
+const MULTIPASS_FACE_FIELDS: ReadonlySet<CardFieldKey> = new Set([
+  'multipassCompleted',
+  'multipassPointsToNextTier',
+  'multipassRewardContent',
 ]);
 
 /**
@@ -320,6 +354,17 @@ export interface FormatPassValuesInput {
    * Defaults to 'zh-TW' when omitted.
    */
   language?: PassLanguage;
+  /**
+   * The template's multipass tier ladder (`settings.multipassTiers`).
+   *
+   * Needed by the multipass branch: the three multipass slots are
+   * DERIVED from the ladder plus the holder's stamp count, so the
+   * formatter cannot produce them from the snapshot alone.
+   *
+   * Omitted / empty ⇒ the multipass slots stay unset (a wrong number
+   * on a live Wallet card is worse than an unset slot).
+   */
+  multipassTiers?: readonly MultipassTierConfig[];
 }
 
 /**
@@ -462,6 +507,61 @@ export function formatPassValues(input: FormatPassValuesInput): PasscreatorPassV
     }
   }
 
+  // ── Multipass card face fields (2026-11-07) ────────────────────────────
+  //
+  // The multipass card's three display slots show DERIVED values, not
+  // raw metrics:
+  //
+  //   multipassCompleted         — the holder's completed-tier count
+  //   multipassPointsToNextTier  — the stamp gap to the next tier
+  //   multipassRewardContent     — what the FIRST tier rewards
+  //
+  // All three are emitted as DISPLAY STRINGS ("0次" / "2次集滿" /
+  // "10元折扣"). The unit placement follows the TEMPLATE's language,
+  // and a bare number cannot carry a unit — the same reasoning as the
+  // discount slots and the visit counter.
+  //
+  // The derivation needs the template's tier ladder, so the branch
+  // is skipped entirely when the template has no usable ladder — a
+  // wrong number on a live Wallet card is worse than an unset slot.
+  //
+  // The generic loop below MUST NOT also write these keys: they are
+  // absent from `FACE_FIELD_METRIC` for exactly this reason.
+  if (cardType === 'multipass' && input.multipassTiers?.length) {
+    const currency = input.currency ?? 'TWD';
+    const stampCount = snapshot.metrics.stampCount;
+    const resolved = resolveMultipassTier(input.multipassTiers, stampCount);
+    // The Reward slot describes the FIRST tier of the ladder — the
+    // reward a holder sees on the card face — not the tier they
+    // currently sit in.
+    const firstTier = input.multipassTiers[0];
+
+    for (const fieldKey of boundFieldKeys ?? []) {
+      if (!fieldKey) continue;
+      switch (fieldKey) {
+        case 'multipassCompleted':
+          properties[fieldKey] = formatMultipassCompleted(stampCount, language);
+          break;
+        case 'multipassPointsToNextTier':
+          properties[fieldKey] = formatMultipassPointsToNextTier(
+            resolved.stampsToNextTier,
+            language,
+          );
+          break;
+        case 'multipassRewardContent':
+          properties[fieldKey] = formatMultipassRewardContent(
+            firstTier,
+            currency,
+            language,
+          );
+          break;
+        default:
+          // Not a multipass slot — the generic loop handles it.
+          break;
+      }
+    }
+  }
+
   // ── Visit counter (2026-10-27) ─────────────────────────────────────────
   //
   // The `visitCount` slot shows a "number + unit" pack (`5 次` /
@@ -490,6 +590,13 @@ export function formatPassValues(input: FormatPassValuesInput): PasscreatorPassV
     // again from `FACE_FIELD_METRIC` would replace the formatted
     // string with a bare number.
     if (cardType === 'discount_card' && DISCOUNT_FACE_FIELDS.has(fieldKey)) {
+      continue;
+    }
+    // Same reasoning for the multipass slots. They are absent from
+    // `FACE_FIELD_METRIC`, so this is defence-in-depth: a future
+    // edit that adds one of them to the map must not silently
+    // replace the formatted string with a bare number.
+    if (cardType === 'multipass' && MULTIPASS_FACE_FIELDS.has(fieldKey)) {
       continue;
     }
     const metric = FACE_FIELD_METRIC[fieldKey];

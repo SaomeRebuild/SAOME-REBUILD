@@ -984,6 +984,276 @@ describe('registerService — discount card tier + Wallet slots', () => {
 });
 
 /**
+ * Multipass card registration (2026-11-07).
+ *
+ * The multipass card's three Wallet face slots were ALWAYS blank:
+ * none of them was in the formatter's metric map, so a tenant who
+ * bound them in Step 3 got an empty slot on the issued pass.
+ *
+ * The values are DERIVED from the template's tier ladder plus the
+ * holder's stamp count — never from the request payload — and they
+ * reach Passcreator as "number + unit" strings.
+ *
+ * This suite pins the end-to-end behaviour:
+ *   - the ladder comes from the TEMPLATE's settings,
+ *   - the gap to the next tier shrinks as stamps accumulate,
+ *   - the unit follows the TEMPLATE's language.
+ */
+describe('registerService — multipass card Wallet slots', () => {
+  /**
+   * A multipass template whose ladder has a free welcome tier and a
+   * VIP tier at 5 stamps.
+   *
+   * A card has exactly TWO face slots (Step 3 left / right), so the
+   * three multipass slots are covered across two bindings.
+   */
+  const MULTIPASS_TEMPLATE_ROW: PublicTemplateRow = {
+    id: TEMPLATE_ID,
+    name: 'Multipass Card',
+    card_type: 'multipass',
+    settings: {
+      logoText: 'Multipass',
+      issuerName: 'Multipass Co.',
+      currency: 'TWD',
+      language: 'zh-TW',
+      leftField: 'multipassCompleted',
+      rightField: 'multipassPointsToNextTier',
+      multipassTiers: [
+        { name: '新戶禮', stampsNeeded: 0, rewardType: 'amount_off', rewardValue: 10 },
+        { name: 'VIP', stampsNeeded: 5, rewardType: 'percent_off', rewardValue: 15 },
+      ],
+    },
+    passcreator_template_id: 'pc-tpl-multipass',
+  };
+
+  /** The same card with the Reward slot bound instead. */
+  const MULTIPASS_REWARD_TEMPLATE_ROW: PublicTemplateRow = {
+    ...MULTIPASS_TEMPLATE_ROW,
+    settings: {
+      ...MULTIPASS_TEMPLATE_ROW.settings,
+      leftField: 'multipassRewardContent',
+      rightField: 'multipassCompleted',
+    },
+  };
+
+  /** Wire up the ledger so the registration reaches the issuance. */
+  function stubLedger(stampCount = 0) {
+    const snapshot = {
+      metrics: { ...emptyPassValuesMetrics(), stampCount },
+      expiryDate: null,
+    };
+    vi.spyOn(passEventsDb, 'appendPassEvent').mockResolvedValue({
+      row: {
+        id: 'event-multipass',
+        pass_holder_id: HOLDER.id,
+        event_type: 'registered',
+        payload: snapshot,
+        occurred_at: '2026-11-07T08:00:00.000Z',
+        created_at: '2026-11-07T08:00:00.000Z',
+        idempotency_key: 'registered:holder-new',
+      },
+      inserted: true,
+    });
+    vi.spyOn(passEventsDb, 'listPassEvents').mockResolvedValue([
+      {
+        id: 'event-multipass',
+        pass_holder_id: HOLDER.id,
+        event_type: 'registered',
+        payload: snapshot,
+        occurred_at: '2026-11-07T08:00:00.000Z',
+        created_at: '2026-11-07T08:00:00.000Z',
+        idempotency_key: 'registered:holder-new',
+      },
+    ]);
+    vi.spyOn(
+      passHoldersDb,
+      'updatePassHolderPassValuesSnapshot',
+    ).mockResolvedValue(undefined);
+    vi.spyOn(passHoldersDb, 'updatePassHolderIssuance').mockResolvedValue(HOLDER);
+  }
+
+  it('sends the three slots as "number + unit" strings on the FIRST issuance', async () => {
+    vi.spyOn(templatesDb, 'findPublicTemplateById').mockResolvedValue(
+      MULTIPASS_TEMPLATE_ROW,
+    );
+    vi.spyOn(passHoldersDb, 'upsertPassHolder').mockResolvedValue({
+      row: HOLDER,
+      created: true,
+    });
+    stubLedger(0);
+
+    const issueSpy = vi.spyOn(passcreator, 'issuePass').mockResolvedValue({
+      identifier: 'pass-multipass',
+      downloadPage: 'https://app.passcreator.com/p/1',
+      iPhoneUri: 'https://app.passcreator.com/1.pkpass',
+      androidUri: 'https://passwallet.page.link/?link=1',
+      barcodeValue: null,
+    });
+
+    const { sql } = makeMockSql();
+    await registerService(
+      sql,
+      MOCK_ENV as never,
+      TEMPLATE_ID,
+      validPayload as never,
+    );
+
+    const values = issueSpy.mock.calls[0]?.[3] as {
+      properties: Record<string, unknown>;
+    };
+    // A freshly issued holder has no stamps.
+    expect(values.properties.multipassCompleted).toBe('0次');
+    // The VIP tier needs 5 stamps — the holder is 5 short.
+    expect(values.properties.multipassPointsToNextTier).toBe('5次集滿');
+    // The Reward slot describes the FIRST tier.
+    expect(values.properties).not.toHaveProperty('multipassRewardContent');
+  });
+
+  it('sends the first tier\'s reward as the Reward slot', async () => {
+    vi.spyOn(templatesDb, 'findPublicTemplateById').mockResolvedValue(
+      MULTIPASS_REWARD_TEMPLATE_ROW,
+    );
+    vi.spyOn(passHoldersDb, 'upsertPassHolder').mockResolvedValue({
+      row: HOLDER,
+      created: true,
+    });
+    stubLedger(0);
+
+    const issueSpy = vi.spyOn(passcreator, 'issuePass').mockResolvedValue({
+      identifier: 'pass-multipass',
+      downloadPage: 'https://app.passcreator.com/p/1',
+      iPhoneUri: 'https://app.passcreator.com/1.pkpass',
+      androidUri: 'https://passwallet.page.link/?link=1',
+      barcodeValue: null,
+    });
+
+    const { sql } = makeMockSql();
+    await registerService(
+      sql,
+      MOCK_ENV as never,
+      TEMPLATE_ID,
+      validPayload as never,
+    );
+
+    const values = issueSpy.mock.calls[0]?.[3] as {
+      properties: Record<string, unknown>;
+    };
+    expect(values.properties.multipassRewardContent).toBe('10元折扣');
+    expect(values.properties.multipassCompleted).toBe('0次');
+  });
+
+  it('shrinks the "To Next Tier" gap as the holder accumulates stamps', async () => {
+    vi.spyOn(templatesDb, 'findPublicTemplateById').mockResolvedValue(
+      MULTIPASS_TEMPLATE_ROW,
+    );
+    vi.spyOn(passHoldersDb, 'upsertPassHolder').mockResolvedValue({
+      row: HOLDER,
+      created: true,
+    });
+    stubLedger(2);
+
+    const issueSpy = vi.spyOn(passcreator, 'issuePass').mockResolvedValue({
+      identifier: 'pass-multipass',
+      downloadPage: 'https://app.passcreator.com/p/1',
+      iPhoneUri: 'https://app.passcreator.com/1.pkpass',
+      androidUri: 'https://passwallet.page.link/?link=1',
+      barcodeValue: null,
+    });
+
+    const { sql } = makeMockSql();
+    await registerService(
+      sql,
+      MOCK_ENV as never,
+      TEMPLATE_ID,
+      validPayload as never,
+    );
+
+    const values = issueSpy.mock.calls[0]?.[3] as {
+      properties: Record<string, unknown>;
+    };
+    expect(values.properties.multipassCompleted).toBe('2次');
+    expect(values.properties.multipassPointsToNextTier).toBe('3次集滿');
+  });
+
+  it('uses the English units for an ENGLISH multipass card', async () => {
+    vi.spyOn(templatesDb, 'findPublicTemplateById').mockResolvedValue({
+      ...MULTIPASS_TEMPLATE_ROW,
+      settings: {
+        ...MULTIPASS_TEMPLATE_ROW.settings,
+        language: 'en',
+      },
+    });
+    vi.spyOn(passHoldersDb, 'upsertPassHolder').mockResolvedValue({
+      row: HOLDER,
+      created: true,
+    });
+    stubLedger(0);
+
+    const issueSpy = vi.spyOn(passcreator, 'issuePass').mockResolvedValue({
+      identifier: 'pass-multipass',
+      downloadPage: 'https://app.passcreator.com/p/1',
+      iPhoneUri: 'https://app.passcreator.com/1.pkpass',
+      androidUri: 'https://passwallet.page.link/?link=1',
+      barcodeValue: null,
+    });
+
+    const { sql } = makeMockSql();
+    await registerService(
+      sql,
+      MOCK_ENV as never,
+      TEMPLATE_ID,
+      validPayload as never,
+    );
+
+    const values = issueSpy.mock.calls[0]?.[3] as {
+      properties: Record<string, unknown>;
+    };
+    expect(values.properties.multipassCompleted).toBe('0x');
+    expect(values.properties.multipassPointsToNextTier).toBe('5x to complete');
+  });
+
+  it('does NOT send the multipass slots when the template has no tier ladder', async () => {
+    // A wrong number on a live Wallet card is worse than an unset
+    // slot — an unresolvable ladder must leave the slots empty.
+    vi.spyOn(templatesDb, 'findPublicTemplateById').mockResolvedValue({
+      ...MULTIPASS_TEMPLATE_ROW,
+      settings: {
+        ...MULTIPASS_TEMPLATE_ROW.settings,
+        multipassTiers: [],
+      },
+    });
+    vi.spyOn(passHoldersDb, 'upsertPassHolder').mockResolvedValue({
+      row: HOLDER,
+      created: true,
+    });
+    stubLedger(3);
+
+    const issueSpy = vi.spyOn(passcreator, 'issuePass').mockResolvedValue({
+      identifier: 'pass-multipass',
+      downloadPage: 'https://app.passcreator.com/p/1',
+      iPhoneUri: 'https://app.passcreator.com/1.pkpass',
+      androidUri: 'https://passwallet.page.link/?link=1',
+      barcodeValue: null,
+    });
+
+    const { sql } = makeMockSql();
+    await registerService(
+      sql,
+      MOCK_ENV as never,
+      TEMPLATE_ID,
+      validPayload as never,
+    );
+
+    const values = issueSpy.mock.calls[0]?.[3] as {
+      properties: Record<string, unknown>;
+    };
+    expect(values.properties).not.toHaveProperty('multipassCompleted');
+    expect(values.properties).not.toHaveProperty('multipassPointsToNextTier');
+    expect(values.properties).not.toHaveProperty('multipassRewardContent');
+  });
+});
+
+/**
  * Visit counter registration (2026-10-27).
  *
  * The `visitCount` slot shows a "number + unit" pack (`5 次` /

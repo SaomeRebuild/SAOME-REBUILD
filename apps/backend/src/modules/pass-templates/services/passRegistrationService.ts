@@ -65,6 +65,10 @@ import {
   resolveSpendTier,
   type ResolvedSpendTier,
 } from '@saome/shared/logic/spendTier';
+import {
+  normalizeMultipassTiers,
+  type MultipassTierConfig,
+} from '@saome/shared/logic/multipassTier';
 import { listPassEvents, type PassEventRow } from '../db/passEvents';
 import {
   updatePassHolderCurrentTier,
@@ -249,6 +253,7 @@ export async function ensureRegistrationRuntimeState(
     discountTier,
     currency: input.settings?.currency,
     language: input.settings?.language,
+    multipassTiers: resolveMultipassTiers(input.cardType, input.settings),
   });
 
   return {
@@ -277,4 +282,25 @@ function resolveDiscountTier(
 
   const rules = normalizeDiscountTiers(settings?.discountTiers);
   return resolveSpendTier(rules, snapshot.metrics.spendAccumulated);
+}
+
+/**
+ * Resolve the template's multipass tier ladder, or an empty list
+ * when there is none.
+ *
+ * Only the multipass card has a multipass ladder. The persisted rows
+ * are normalised (corrupt rows dropped) so the formatter never sees a
+ * tier with a missing reward type or a NaN threshold.
+ *
+ * The ladder is a TEMPLATE constant — it does not depend on the
+ * holder — so it is resolved once here and handed to the formatter
+ * together with the snapshot.
+ */
+function resolveMultipassTiers(
+  cardType: CardType | null,
+  settings: TemplateSettings | null | undefined,
+): MultipassTierConfig[] {
+  if (cardType !== 'multipass') return [];
+
+  return normalizeMultipassTiers(settings?.multipassTiers);
 }

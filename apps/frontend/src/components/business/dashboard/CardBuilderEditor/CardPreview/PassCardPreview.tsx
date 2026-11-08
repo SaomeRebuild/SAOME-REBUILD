@@ -46,8 +46,7 @@ export function PassCardPreview({
   couponDiscountType,
   couponDiscountAmount,
   couponDiscountPercent,
-  firstMultipassRewardType,
-  firstMultipassRewardValue,
+  multipassTiers,
   firstMultipassTierName,
   membershipTiersRewards,
   isMembership,
@@ -180,8 +179,7 @@ export function PassCardPreview({
               couponDiscountType={couponDiscountType}
               couponDiscountAmount={couponDiscountAmount}
               couponDiscountPercent={couponDiscountPercent}
-              firstMultipassRewardType={firstMultipassRewardType}
-              firstMultipassRewardValue={firstMultipassRewardValue}
+              multipassTiers={multipassTiers}
               firstMultipassTierName={firstMultipassTierName}
             />
 

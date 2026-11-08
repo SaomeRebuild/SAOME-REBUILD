@@ -24,3 +24,4 @@ export * from './passFieldFormatter';
 export * from './passValueErrors';
 export * from './spendTier';
 export * from './visitCount';
+export * from './multipassTier';

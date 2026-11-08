@@ -633,3 +633,154 @@ describe('formatPassValues — discount card face fields', () => {
     expect(result.properties.accumulatedSpendDiscount).toBe('2元');
   });
 });
+
+/**
+ * Multipass card face fields (2026-11-07).
+ *
+ * The multipass card's three display slots show DERIVED values that
+ * carry a unit. Before this change they were never sent at all: none
+ * of the three was in `FACE_FIELD_METRIC`, so a tenant who bound them
+ * in Step 3 got an empty slot on the issued pass.
+ *
+ * The values are produced by `logic/multipassTier.ts` — the SAME
+ * module the editor preview uses, so the preview and the issued pass
+ * cannot drift.
+ */
+describe('formatPassValues — multipass card face fields', () => {
+  /** A welcome tier (0 stamps) plus a VIP tier at 5 stamps. */
+  const TIERS = [
+    { name: '新戶禮', stampsNeeded: 0, rewardType: 'amount_off' as const, rewardValue: 10 },
+    { name: 'VIP', stampsNeeded: 5, rewardType: 'percent_off' as const, rewardValue: 15 },
+  ];
+
+  it('emits all three slots as display strings', () => {
+    const result = formatPassValues({
+      cardType: 'multipass',
+      snapshot: snapshot({ metrics: { ...emptyPassValuesMetrics(), stampCount: 0 } }),
+      boundFieldKeys: [
+        'multipassCompleted',
+        'multipassPointsToNextTier',
+        'multipassRewardContent',
+      ],
+      multipassTiers: TIERS,
+      currency: 'TWD',
+      language: 'zh-TW',
+    });
+
+    expect(result.properties.multipassCompleted).toBe('0次');
+    expect(result.properties.multipassPointsToNextTier).toBe('5次集滿');
+    // The Reward slot describes the FIRST tier — the reward a holder
+    // sees on the card face.
+    expect(result.properties.multipassRewardContent).toBe('10元折扣');
+  });
+
+  it('places the unit by the TEMPLATE language', () => {
+    const zh = formatPassValues({
+      cardType: 'multipass',
+      snapshot: snapshot(),
+      boundFieldKeys: [
+        'multipassCompleted',
+        'multipassPointsToNextTier',
+        'multipassRewardContent',
+      ],
+      multipassTiers: TIERS,
+      currency: 'TWD',
+      language: 'zh-TW',
+    });
+    expect(zh.properties.multipassCompleted).toBe('0次');
+    expect(zh.properties.multipassPointsToNextTier).toBe('5次集滿');
+    expect(zh.properties.multipassRewardContent).toBe('10元折扣');
+
+    const en = formatPassValues({
+      cardType: 'multipass',
+      snapshot: snapshot(),
+      boundFieldKeys: [
+        'multipassCompleted',
+        'multipassPointsToNextTier',
+        'multipassRewardContent',
+      ],
+      multipassTiers: TIERS,
+      currency: 'TWD',
+      language: 'en',
+    });
+    expect(en.properties.multipassCompleted).toBe('0x');
+    expect(en.properties.multipassPointsToNextTier).toBe('5x to complete');
+    expect(en.properties.multipassRewardContent).toBe('NT$10 off');
+  });
+
+  it('uses the R prefix for ZAR in both languages', () => {
+    for (const language of ['zh-TW', 'en'] as const) {
+      const result = formatPassValues({
+        cardType: 'multipass',
+        snapshot: snapshot(),
+        boundFieldKeys: ['multipassRewardContent'],
+        multipassTiers: TIERS,
+        currency: 'ZAR',
+        language,
+      });
+      expect(result.properties.multipassRewardContent).toBe('R10 off');
+    }
+  });
+
+  it('shrinks the "To Next Tier" gap as the holder accumulates stamps', () => {
+    const result = formatPassValues({
+      cardType: 'multipass',
+      snapshot: snapshot({ metrics: { ...emptyPassValuesMetrics(), stampCount: 2 } }),
+      boundFieldKeys: ['multipassCompleted', 'multipassPointsToNextTier'],
+      multipassTiers: TIERS,
+      currency: 'TWD',
+      language: 'zh-TW',
+    });
+    expect(result.properties.multipassCompleted).toBe('2次');
+    expect(result.properties.multipassPointsToNextTier).toBe('3次集滿');
+  });
+
+  it('does NOT emit an unbound slot', () => {
+    const result = formatPassValues({
+      cardType: 'multipass',
+      snapshot: snapshot(),
+      boundFieldKeys: ['multipassCompleted'],
+      multipassTiers: TIERS,
+      currency: 'TWD',
+      language: 'zh-TW',
+    });
+    expect(result.properties.multipassCompleted).toBe('0次');
+    expect(result.properties).not.toHaveProperty('multipassPointsToNextTier');
+    expect(result.properties).not.toHaveProperty('multipassRewardContent');
+  });
+
+  it('does NOT emit any multipass slot when the template has no tier ladder', () => {
+    // A wrong number on a live Wallet card is worse than an unset
+    // slot — an unresolvable ladder must leave the slots empty.
+    const result = formatPassValues({
+      cardType: 'multipass',
+      snapshot: snapshot({ metrics: { ...emptyPassValuesMetrics(), stampCount: 3 } }),
+      boundFieldKeys: [
+        'multipassCompleted',
+        'multipassPointsToNextTier',
+        'multipassRewardContent',
+      ],
+      multipassTiers: [],
+      currency: 'TWD',
+      language: 'zh-TW',
+    });
+    expect(result.properties).not.toHaveProperty('multipassCompleted');
+    expect(result.properties).not.toHaveProperty('multipassPointsToNextTier');
+    expect(result.properties).not.toHaveProperty('multipassRewardContent');
+  });
+
+  it('does NOT emit multipass slots for a non-multipass card', () => {
+    // The multipass branch is keyed on the card type — a stamp card
+    // that happens to bind the same slot must not get multipass
+    // semantics.
+    const result = formatPassValues({
+      cardType: 'stamp_card',
+      snapshot: snapshot({ metrics: { ...emptyPassValuesMetrics(), stampCount: 3 } }),
+      boundFieldKeys: ['multipassCompleted'],
+      multipassTiers: TIERS,
+      currency: 'TWD',
+      language: 'zh-TW',
+    });
+    expect(result.properties).not.toHaveProperty('multipassCompleted');
+  });
+});

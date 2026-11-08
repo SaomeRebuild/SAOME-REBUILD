@@ -92,7 +92,8 @@ describe('CARD_FIELDS — v12 schema conformance (regression — 2026-10-12)', (
     for (const f of CARD_FIELDS) {
       counts[f.semanticType] += 1;
     }
-    // 9 text: phone, email, memberLevel, memberName,
+    // 11 text: phone, email, memberLevel, memberName,
+    //         multipassCompleted, multipassPointsToNextTier,
     //         multipassRewardContent,
     //         pointsToNextTierDiscount, discountTierBracket,
     //         accumulatedSpendDiscount, visitCount
@@ -101,17 +102,36 @@ describe('CARD_FIELDS — v12 schema conformance (regression — 2026-10-12)', (
     //    strings like `10元`, and a `number` slot rejects them.
     //    visitCount was downgraded the same day for the same reason:
     //    its value is `5 次` / `5 times`, not a bare integer.
+    //    The three multipass slots were downgraded on 2026-11-07 for
+    //    the same reason: their values are `0次` / `5次集滿` /
+    //    `10元折扣`, produced by `logic/multipassTier.ts`.
     //    See packages/shared/constants/card-fields.ts for the full
     //    rationale.)
     // birthday = 1 date
-    // 11 number (availableRewards, totalStamps, stampsRemaining,
-    //            pointsToNextTier, currentPoints, pointsToNextTierCashback,
-    //            accumulatedSpendCashback,
-    //            couponRemainingCount, couponDiscount, multipassCompleted,
-    //            multipassPointsToNextTier)
-    expect(counts.text).toBe(9);
-    expect(counts.number).toBe(11);
+    // 9 number (availableRewards, totalStamps, stampsRemaining,
+    //           pointsToNextTier, currentPoints, pointsToNextTierCashback,
+    //           accumulatedSpendCashback,
+    //           couponRemainingCount, couponDiscount)
+    expect(counts.text).toBe(11);
+    expect(counts.number).toBe(9);
     expect(counts.date).toBe(1);
+  });
+
+  it('the three multipass slots are typed "text" (their values carry a unit)', () => {
+    // Regression guard for the 2026-11-07 downgrade. The Wallet shows
+    // `0次` / `5次集滿` / `10元折扣`, not a bare `0` / `5` / `10` — and a
+    // `number` slot makes Passcreator reject the string with a 400 that
+    // takes the WHOLE payload down (every other field stops syncing
+    // too). Same failure the discount slots and `visitCount` hit.
+    const multipassSlotKeys = [
+      'multipassCompleted',
+      'multipassPointsToNextTier',
+      'multipassRewardContent',
+    ] as const;
+    for (const key of multipassSlotKeys) {
+      const field = CARD_FIELDS.find((f) => f.key === key);
+      expect(field?.semanticType, `${key} must be a text slot`).toBe('text');
+    }
   });
 
   it('the three discount slots are typed "text" (their values carry a unit)', () => {

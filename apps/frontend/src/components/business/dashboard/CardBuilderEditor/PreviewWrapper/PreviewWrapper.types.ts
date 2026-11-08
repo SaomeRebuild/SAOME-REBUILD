@@ -140,19 +140,19 @@ export interface PreviewWrapperProps {
    */
   couponDiscountPercent?: number | null;
   /**
-   * 2026-09-20 multipass card — First multipass tier reward type from the
-   * editor store (Step 6 `multipassTiers[0].rewardType`). Forwarded to
-   * PassCardPreviewBody so the `multipassRewardContent` slot can render
-   * amount_off → amountFormatTWD/ZAR or percent_off → percentFormat.
+   * 2026-11-07 multipass card — the template's tier ladder from the
+   * editor store (Step 6 `multipassTiers`). Forwarded to
+   * PassCardPreviewBody so the three multipass slots
+   * (`multipassCompleted`, `multipassPointsToNextTier`,
+   * `multipassRewardContent`) can be derived with the SAME shared
+   * formatter the backend uses
+   * (`@saome/shared/logic/multipassTier.ts`).
+   *
+   * This REPLACES the former `firstMultipassRewardType` /
+   * `firstMultipassRewardValue` pair — the ladder carries both, plus
+   * the `stampsNeeded` thresholds the "To Next Tier" slot needs.
    */
-  firstMultipassRewardType?: import('@saome/shared/constants/multipass-card').MultipassRewardType | null;
-  /**
-   * 2026-09-20 multipass card — First multipass tier reward value from the
-   * editor store (Step 6 `multipassTiers[0].rewardValue`). Interpolated
-   * into the amountFormatTWD / amountFormatZAR / percentFormat i18n template
-   * for the `multipassRewardContent` preview slot.
-   */
-  firstMultipassRewardValue?: number | null;
+  multipassTiers?: ReadonlyArray<import('@saome/shared/logic/multipassTier').MultipassTierConfig>;
   /**
    * 2026-09-20 multipass card — First multipass tier name from the editor
    * store (Step 6 `multipassTiers[0].name`). Surfaced as the preview

@@ -53,8 +53,7 @@ export function PreviewWrapper({
   couponDiscountType,
   couponDiscountAmount,
   couponDiscountPercent,
-  firstMultipassRewardType,
-  firstMultipassRewardValue,
+  multipassTiers,
   firstMultipassTierName,
   membershipTiersRewards,
   isMembership,
@@ -99,8 +98,7 @@ export function PreviewWrapper({
             couponDiscountType={couponDiscountType}
             couponDiscountAmount={couponDiscountAmount}
             couponDiscountPercent={couponDiscountPercent}
-            firstMultipassRewardType={firstMultipassRewardType}
-            firstMultipassRewardValue={firstMultipassRewardValue}
+            multipassTiers={multipassTiers}
             firstMultipassTierName={firstMultipassTierName}
             membershipTiersRewards={membershipTiersRewards}
             isMembership={isMembership}
@@ -143,8 +141,7 @@ export function PreviewWrapper({
       couponDiscountType={couponDiscountType}
       couponDiscountAmount={couponDiscountAmount}
       couponDiscountPercent={couponDiscountPercent}
-      firstMultipassRewardType={firstMultipassRewardType}
-      firstMultipassRewardValue={firstMultipassRewardValue}
+      multipassTiers={multipassTiers}
       firstMultipassTierName={firstMultipassTierName}
       membershipTiersRewards={membershipTiersRewards}
       isMembership={isMembership}

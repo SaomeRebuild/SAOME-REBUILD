@@ -79,6 +79,7 @@ import type { PassUpdateResult } from '@/shared/lib/passcreator';
 import { formatPassValues } from '@saome/shared/logic/passFieldFormatter';
 import { reducePassValues } from '@saome/shared/logic/passValueCalculator';
 import type { ResolvedSpendTier } from '@saome/shared/logic/spendTier';
+import type { MultipassTierConfig } from '@saome/shared/logic/multipassTier';
 import type { Currency } from '@saome/shared/schemas/card';
 import type { PassLanguage } from '@saome/shared/i18n/fieldLabels';
 import {
@@ -129,6 +130,15 @@ export interface PassEventSyncTarget {
    * formatter — so the caller now supplies the template's language.
    */
   language?: PassLanguage;
+  /**
+   * The template's multipass tier ladder (`settings.multipassTiers`).
+   *
+   * The PATCH path must carry the SAME ladder the initial issuance
+   * did, or the three multipass slots would format differently on
+   * update than on creation. The caller resolves it (it owns the
+   * template settings).
+   */
+  multipassTiers?: readonly MultipassTierConfig[];
 }
 
 /** Input for `applyPassEvent`. */
@@ -239,6 +249,7 @@ export async function applyPassEvent(
       boundFieldKeys: sync.boundFieldKeys,
       currency: sync.currency,
       language: sync.language,
+      multipassTiers: sync.multipassTiers,
     });
   }
 
@@ -407,6 +418,15 @@ export interface SyncValuesInput {
   currency?: Currency;
   /** The template's display language (drives the unit placement). */
   language?: PassLanguage;
+  /**
+   * The template's multipass tier ladder (`settings.multipassTiers`).
+   *
+   * The PATCH path must carry the SAME ladder the initial issuance
+   * did, or the three multipass slots would format differently on
+   * update than on creation. The caller resolves it (it owns the
+   * template settings).
+   */
+  multipassTiers?: readonly MultipassTierConfig[];
 }
 
 /**
@@ -431,6 +451,7 @@ export async function syncValuesToPasscreator(
     discountTier,
     currency,
     language,
+    multipassTiers,
   } = input;
   const values = formatPassValues({
     cardType,
@@ -439,6 +460,7 @@ export async function syncValuesToPasscreator(
     discountTier,
     currency,
     language,
+    multipassTiers,
   });
   return await updatePassValues(env, passIdentifier, values);
 }

@@ -365,6 +365,183 @@ describe('syncValuesToPasscreator', () => {
   });
 });
 
+/**
+ * Multipass face fields on the PATCH path (2026-11-07).
+ *
+ * The three multipass slots are DERIVED from the template's tier
+ * ladder plus the holder's stamp count. The PATCH path must carry
+ * the SAME ladder the initial issuance did — otherwise the slots
+ * would be reformatted on every update, and an update without the
+ * ladder would blank them out entirely.
+ */
+describe('syncValuesToPasscreator — multipass face fields', () => {
+  /** A welcome tier (0 stamps) plus a VIP tier at 5 stamps. */
+  const TIERS = [
+    { name: '新戶禮', stampsNeeded: 0, rewardType: 'amount_off' as const, rewardValue: 10 },
+    { name: 'VIP', stampsNeeded: 5, rewardType: 'percent_off' as const, rewardValue: 15 },
+  ];
+
+  function buildMultipassSnapshot(stampCount: number) {
+    return reducePassValues([
+      buildInitialValues({
+        cardType: 'multipass',
+        expiryRule: { mode: 'never' },
+        issuedOn: '2026-10-24',
+      }),
+      {
+        type: 'metric_delta',
+        at: '2026-10-25T00:00:00.000Z',
+        payload: { metric: 'stampCount', delta: stampCount },
+      },
+    ]);
+  }
+
+  it('formats the three slots with the template ladder', async () => {
+    const snapshot = buildMultipassSnapshot(0);
+    const patchSpy = vi
+      .spyOn(passcreator, 'updatePassValues')
+      .mockResolvedValue({
+        identifier: IDENTIFIER,
+        verified: true,
+        mismatchedFields: [],
+      });
+
+    await syncValuesToPasscreator({
+      env: ENV,
+      passIdentifier: IDENTIFIER,
+      snapshot,
+      cardType: 'multipass',
+      boundFieldKeys: [
+        'multipassCompleted',
+        'multipassPointsToNextTier',
+        'multipassRewardContent',
+      ],
+      currency: 'TWD',
+      language: 'zh-TW',
+      multipassTiers: TIERS,
+    });
+
+    expect(patchSpy).toHaveBeenCalledWith(
+      ENV,
+      IDENTIFIER,
+      expect.objectContaining({
+        properties: expect.objectContaining({
+          multipassCompleted: '0次',
+          multipassPointsToNextTier: '5次集滿',
+          multipassRewardContent: '10元折扣',
+        }),
+      }),
+    );
+  });
+
+  it('shrinks the "To Next Tier" gap as stamps accumulate', async () => {
+    const snapshot = buildMultipassSnapshot(2);
+    const patchSpy = vi
+      .spyOn(passcreator, 'updatePassValues')
+      .mockResolvedValue({
+        identifier: IDENTIFIER,
+        verified: true,
+        mismatchedFields: [],
+      });
+
+    await syncValuesToPasscreator({
+      env: ENV,
+      passIdentifier: IDENTIFIER,
+      snapshot,
+      cardType: 'multipass',
+      boundFieldKeys: ['multipassCompleted', 'multipassPointsToNextTier'],
+      currency: 'TWD',
+      language: 'zh-TW',
+      multipassTiers: TIERS,
+    });
+
+    expect(patchSpy).toHaveBeenCalledWith(
+      ENV,
+      IDENTIFIER,
+      expect.objectContaining({
+        properties: expect.objectContaining({
+          multipassCompleted: '2次',
+          multipassPointsToNextTier: '3次集滿',
+        }),
+      }),
+    );
+  });
+
+  it('formats in the TEMPLATE language, matching the initial issuance', async () => {
+    // The PATCH path must not drift from the initial issuance: an
+    // English card's slots say `0x` on both paths.
+    const snapshot = buildMultipassSnapshot(0);
+    const patchSpy = vi
+      .spyOn(passcreator, 'updatePassValues')
+      .mockResolvedValue({
+        identifier: IDENTIFIER,
+        verified: true,
+        mismatchedFields: [],
+      });
+
+    await syncValuesToPasscreator({
+      env: ENV,
+      passIdentifier: IDENTIFIER,
+      snapshot,
+      cardType: 'multipass',
+      boundFieldKeys: [
+        'multipassCompleted',
+        'multipassPointsToNextTier',
+        'multipassRewardContent',
+      ],
+      currency: 'TWD',
+      language: 'en',
+      multipassTiers: TIERS,
+    });
+
+    expect(patchSpy).toHaveBeenCalledWith(
+      ENV,
+      IDENTIFIER,
+      expect.objectContaining({
+        properties: expect.objectContaining({
+          multipassCompleted: '0x',
+          multipassPointsToNextTier: '5x to complete',
+          multipassRewardContent: 'NT$10 off',
+        }),
+      }),
+    );
+  });
+
+  it('does NOT emit the slots when the ladder is missing', async () => {
+    // A wrong number on a live Wallet card is worse than an unset
+    // slot — an unresolvable ladder must leave the slots empty.
+    const snapshot = buildMultipassSnapshot(3);
+    const patchSpy = vi
+      .spyOn(passcreator, 'updatePassValues')
+      .mockResolvedValue({
+        identifier: IDENTIFIER,
+        verified: true,
+        mismatchedFields: [],
+      });
+
+    await syncValuesToPasscreator({
+      env: ENV,
+      passIdentifier: IDENTIFIER,
+      snapshot,
+      cardType: 'multipass',
+      boundFieldKeys: [
+        'multipassCompleted',
+        'multipassPointsToNextTier',
+        'multipassRewardContent',
+      ],
+      currency: 'TWD',
+      language: 'zh-TW',
+    });
+
+    const payload = patchSpy.mock.calls[0]?.[2] as {
+      properties: Record<string, unknown>;
+    };
+    expect(payload.properties).not.toHaveProperty('multipassCompleted');
+    expect(payload.properties).not.toHaveProperty('multipassPointsToNextTier');
+    expect(payload.properties).not.toHaveProperty('multipassRewardContent');
+  });
+});
+
 describe('isOneRegisteredPerHolderViolation — narrowness', () => {
   it('matches the migration 029 partial unique index', () => {
     expect(

@@ -127,10 +127,12 @@ export const CARD_FIELD_KEYS = [
   //   multipassCompleted        — 累積已滿 / Cumulative Completed
   //   multipassPointsToNextTier — 到下個等級還差 / Points to Next Tier
   //   multipassRewardContent    — 獎勵內容 / Reward Content
-  // All three keys use the static demo pattern (matching availableRewards /
-  // totalStamps / visitCount). The `multipassRewardContent` value is
-  // store-driven for amount_off/percent_off (same as couponDiscount), but
-  // sourced from `multipassTiers[0].rewardType` + `rewardValue`.
+  //
+  // 2026-11-07 — all three now carry a REAL runtime value, formatted
+  // by `packages/shared/logic/multipassTier.ts` (shared with the
+  // editor preview, so the preview and the issued pass cannot drift).
+  // They are no longer the "static demo pattern" they used to be
+  // (the preview used to show hard-coded `1次` / `2次集滿`).
   //
   // The multipass "Member Level" slot intentionally reuses the existing
   // common `memberLevel` key (its `hideOnCardTypes: ['coupon_card']` does
@@ -324,18 +326,39 @@ export const CARD_FIELDS: readonly CardFieldDefinition[] = [
   //     store-driven `${couponDiscountPercent}%折扣` for percent_off.
   { key: 'couponRemainingCount',       group: 'coupon', labelKey: 'step3.fieldsSection.fields.couponRemainingCount',       semanticType: 'number' },
   { key: 'couponDiscount',             group: 'coupon', labelKey: 'step3.fieldsSection.fields.couponDiscount',             semanticType: 'number' },
-  // ── multipass: only multipass (2026-09-20) ──────────────────────────────
+  // ── multipass: only multipass (2026-09-20; retyped 2026-11-07) ──────────
   // Display-field extension for the MultiPass Card editor.
-  //   - multipassCompleted: 累積已滿 / Cumulative Completed — static demo
-  //     value ("1次") matching the availableRewards "2 次" pattern.
-  //   - multipassPointsToNextTier: 到下個等級還差 / Points to Next Tier —
-  //     static demo value ("2次集滿").
-  //   - multipassRewardContent: 獎勵內容 / Reward Content — store-driven via
-  //     `multipassTiers[0].rewardType` + `rewardValue`, using the same
-  //     amountFormatTWD / amountFormatZAR / percentFormat i18n pattern as
-  //     couponDiscount.
-  { key: 'multipassCompleted',         group: 'multipass', labelKey: 'step3.fieldsSection.fields.multipassCompleted',         semanticType: 'number' },
-  { key: 'multipassPointsToNextTier',  group: 'multipass', labelKey: 'step3.fieldsSection.fields.multipassPointsToNextTier',  semanticType: 'number' },
+  //
+  // 2026-11-07 — all three are `semanticType: 'text'`, NOT 'number'.
+  //
+  // WHY: their runtime values are DISPLAY STRINGS, not bare numbers.
+  // The Wallet shows a "number + unit" pack (`0次` / `0x` /
+  // `5次集滿` / `5x to complete` / `10元折扣` / `NT$10 off`) because the
+  // unit placement follows the template's language, and a bare number
+  // cannot carry a unit. Passcreator validates a per-pass value
+  // against the field type its TEMPLATE declared, so a `number` slot
+  // rejects `"0次"` and takes the whole payload down with it — every
+  // other field in the same request stops syncing too.
+  //
+  // This is the SAME failure the discount slots and `visitCount` hit
+  // on 2026-10-27, and the same fix — see the discount block above
+  // for the full rationale.
+  //
+  // CONSEQUENCE: a template pushed BEFORE this change still declares
+  // these slots as `number`, and the runtime's string values are
+  // rejected by it until the tenant re-pushes Step 8. Until then the
+  // 400 fallback in `v3-pass.ts` drops the offending keys and syncs
+  // the rest (flagged `degraded`) — see `TYPE_DOWNGRADED_TEXT_FIELDS`.
+  //
+  //   - multipassCompleted: 累積已滿 / Cumulative Completed — the
+  //     holder's completed-tier count, formatted by
+  //     `packages/shared/logic/multipassTier.ts`.
+  //   - multipassPointsToNextTier: 到下個等級還差 / Points to Next Tier
+  //     — the stamp gap to the next tier.
+  //   - multipassRewardContent: 獎勵內容 / Reward Content — the FIRST
+  //     tier's reward, formatted by the same module.
+  { key: 'multipassCompleted',         group: 'multipass', labelKey: 'step3.fieldsSection.fields.multipassCompleted',         semanticType: 'text' },
+  { key: 'multipassPointsToNextTier',  group: 'multipass', labelKey: 'step3.fieldsSection.fields.multipassPointsToNextTier',  semanticType: 'text' },
   { key: 'multipassRewardContent',     group: 'multipass', labelKey: 'step3.fieldsSection.fields.multipassRewardContent',     semanticType: 'text' },
   // The multipass "Member Level" slot is NOT a dedicated entry here — it
   // reuses the common `memberLevel` field, whose `hideOnCardTypes:
@@ -347,11 +370,11 @@ export const CARD_FIELDS: readonly CardFieldDefinition[] = [
 
 /**
  * The face fields whose upstream Passcreator field type was CHANGED
- * to `text` on 2026-10-27.
+ * to `text` on 2026-10-27 (plus the multipass family, 2026-11-07).
  *
  * WHY THIS SET EXISTS
  *
- * These four slots were declared `semanticType: 'number'` until
+ * These slots were declared `semanticType: 'number'` until
  * 2026-10-27, which made the template push them with
  * `type: 'number'`. Their runtime values are display strings
  * (`10元` / `NT$ 10` / `R10` / `2%` / `5 次` / `5 times`), because
@@ -378,6 +401,19 @@ export const CARD_FIELDS: readonly CardFieldDefinition[] = [
  * current name describes WHAT the set is: the fields whose value is a
  * text payload that a legacy `number` template would reject.
  *
+ * 2026-11-07 — the three MULTIPASS slots joined the set:
+ * `multipassCompleted` (`0次` / `0x`), `multipassPointsToNextTier`
+ * (`2次集滿` / `2x to complete`) and `multipassRewardContent`
+ * (`10元折扣` / `NT$10 off`). Their runtime values are display strings
+ * produced by `packages/shared/logic/multipassTier.ts` — the same
+ * "number + unit" contract the discount slots and the visit counter
+ * follow. A legacy template declaring them as `number` would reject
+ * the string and take the whole payload down with it.
+ *
+ * Their `semanticType` was changed from `number` to `text` in the
+ * same commit, so newly pushed templates declare the right type.
+ * This set covers the templates pushed BEFORE that change.
+ *
  * @see runs/decisions/2026-10-27-pass-holder-spend-and-discount-tier.md
  * @see runs/decisions/2026-10-27-visit-count-unit-display.md
  */
@@ -387,4 +423,7 @@ export const TYPE_DOWNGRADED_TEXT_FIELDS: ReadonlySet<CardFieldKey> =
     'discountTierBracket',
     'accumulatedSpendDiscount',
     'visitCount',
+    'multipassCompleted',
+    'multipassPointsToNextTier',
+    'multipassRewardContent',
   ]);

@@ -60,6 +60,14 @@ import { DISCOUNT_PREVIEW_AMOUNTS } from '@saome/shared/constants/discountPrevie
 import { VISIT_COUNT_PREVIEW_VALUE } from '@saome/shared/constants/visitCountPreview';
 import { formatTierAmount } from '@saome/shared/logic/spendTier';
 import { formatVisitCount } from '@saome/shared/logic/visitCount';
+import {
+  formatMultipassCompleted,
+  formatMultipassPointsToNextTier,
+  formatMultipassRewardContent,
+  normalizeMultipassTiers,
+  resolveMultipassTier,
+  type MultipassTierConfig,
+} from '@saome/shared/logic/multipassTier';
 import type { PassLanguage } from '@saome/shared/i18n/fieldLabels';
 import {
   STAMPS_PER_ROW,
@@ -134,10 +142,26 @@ export interface ResolveSlotOptions {
    * formatter uses.
    */
   language?: PassLanguage;
-  /** Multipass card only: first tier reward type (drives multipassRewardContent). */
-  firstMultipassRewardType?: MultipassRewardType | null;
-  /** Multipass card only: first tier reward value (interpolated into amountFormat). */
-  firstMultipassRewardValue?: number | null;
+  /**
+   * Multipass card only: the template's tier ladder.
+   *
+   * 2026-11-07 — the three multipass slots are now derived from the
+   * ladder via the SAME shared formatter the backend uses
+   * (`@saome/shared/logic/multipassTier.ts`), so the preview shows
+   * exactly what the issued pass shows.
+   *
+   * The ladder is needed for the "To Next Tier" gap (it depends on the
+   * tier thresholds) and for the "Reward" slot (it describes the
+   * FIRST tier). Rows with a missing reward type are dropped by the
+   * shared normaliser — same rule as the backend.
+   *
+   * This REPLACES the former `firstMultipassRewardType` /
+   * `firstMultipassRewardValue` pair: the ladder carries both, and
+   * the old pair could only ever describe the first tier — which the
+   * ladder does too, but without the thresholds the "To Next Tier"
+   * slot needs.
+   */
+  multipassTiers?: readonly MultipassTierConfig[];
 }
 
 export interface ResolvedSlot {
@@ -182,10 +206,22 @@ export interface ResolvedSlot {
  *   9.  `coupon_card + couponDiscount`            → store-driven amount / percent via i18n
  *                                                  amountFormatTWD/ZAR / percentFormat;
  *                                                  empty string when user hasn't entered yet.
- *  10.  `multipass + multipassCompleted`          → static demo "1次" / "1 time"
- *  11.  `multipass + multipassPointsToNextTier`   → static demo "2次集滿" / "2 to next"
- *  12.  `multipass + multipassRewardContent`      → store-driven via amountFormatTWD/ZAR /
- *                                                  percentFormat; empty string when null.
+ *  10.  `multipass + multipassCompleted`          → shared formatter (2026-11-07):
+ *                                                   `0次` / `0x` — the INITIAL
+ *                                                   issuance state (a holder who
+ *                                                   just downloaded the card has
+ *                                                   no stamps).
+ *  11.  `multipass + multipassPointsToNextTier`   → shared formatter: the gap from
+ *                                                   zero to the next tier
+ *                                                   (`5次集滿` / `5x to complete`).
+ *  12.  `multipass + multipassRewardContent`      → shared formatter: the FIRST tier's
+ *                                                   reward (`10元折扣` / `NT$10 off`);
+ *                                                   empty string when the template has
+ *                                                   no usable tier ladder.
+ *
+ *  Items 10–12 all read `@saome/shared/logic/multipassTier.ts` — the SAME
+ *  formatter the backend uses to build the Wallet payload, so the preview
+ *  and the issued pass cannot drift.
  *  13.  `discountTierBracket`                     → store-derived "X%" (NOT i18n,
  *                                                  NOT currency)
  *  14.  `totalStamps`                             → rows × STAMPS_PER_ROW interpolation
@@ -237,8 +273,7 @@ export function resolveSlot(
     firstCouponRemainingCount,
     currency,
     language,
-    firstMultipassRewardType,
-    firstMultipassRewardValue,
+    multipassTiers,
   } = options;
 
   if (!field) {
@@ -379,48 +414,58 @@ export function resolveSlot(
     };
   }
 
-  // MultiPass amount branches (2026-09-20): placed after the coupon
-  // branches and the memberLevel override cluster because they're keyed
-  // by `cardType === 'multipass'` (no more specific than the coupon
-  // branches). The multipass "Member Level" slot is NOT here — it
-  // reuses the common `memberLevel` key via the override branch above.
-  if (cardType === 'multipass' && field === 'multipassCompleted') {
-    return {
-      label: t('fieldPreview.multipassCompleted.label'),
-      value: t('fieldPreview.multipassCompleted.value'),
-    };
-  }
+  // MultiPass amount branches (2026-09-20; reworked 2026-11-07): placed
+  // after the coupon branches and the memberLevel override cluster
+  // because they're keyed by `cardType === 'multipass'` (no more
+  // specific than the coupon branches). The multipass "Member Level"
+  // slot is NOT here — it reuses the common `memberLevel` key via the
+  // override branch above.
+  //
+  // 2026-11-07 — all three slots now read the SAME shared formatter
+  // the backend uses (`@saome/shared/logic/multipassTier.ts`). The
+  // previous implementation used STATIC i18n demo strings ("1次" /
+  // "2次集滿") for the first two, which could not agree with the
+  // issued pass, and an i18n amount template for the third, which
+  // placed the currency unit differently from the backend.
+  //
+  // The preview shows the INITIAL issuance state: a holder who just
+  // downloaded the card has zero stamps, so "Cumulative" is `0次` and
+  // "To Next Tier" is the gap to the next tier from zero.
+  if (cardType === 'multipass') {
+    const tiers = normalizeMultipassTiers(multipassTiers);
+    const templateLanguage = language ?? 'zh-TW';
+    // The preview has no holder, so the stamp count is zero — the
+    // state the pass carries from its very first render.
+    const resolved = resolveMultipassTier(tiers, 0);
 
-  if (cardType === 'multipass' && field === 'multipassPointsToNextTier') {
-    return {
-      label: t('fieldPreview.multipassPointsToNextTier.label'),
-      value: t('fieldPreview.multipassPointsToNextTier.value'),
-    };
-  }
-
-  if (cardType === 'multipass' && field === 'multipassRewardContent') {
-    let value = '';
-    if (firstMultipassRewardType === 'amount_off' && firstMultipassRewardValue != null) {
-      value =
-        currency === 'ZAR'
-          ? t('fieldPreview.multipassRewardContent.amountFormatZAR', {
-              amount: firstMultipassRewardValue,
-            })
-          : t('fieldPreview.multipassRewardContent.amountFormatTWD', {
-              amount: firstMultipassRewardValue,
-            });
-    } else if (
-      firstMultipassRewardType === 'percent_off' &&
-      firstMultipassRewardValue != null
-    ) {
-      value = t('fieldPreview.multipassRewardContent.percentFormat', {
-        percent: firstMultipassRewardValue,
-      });
+    if (field === 'multipassCompleted') {
+      return {
+        label: t('fieldPreview.multipassCompleted.label'),
+        value: formatMultipassCompleted(0, templateLanguage),
+      };
     }
-    return {
-      label: t('fieldPreview.multipassRewardContent.label'),
-      value,
-    };
+
+    if (field === 'multipassPointsToNextTier') {
+      return {
+        label: t('fieldPreview.multipassPointsToNextTier.label'),
+        value: formatMultipassPointsToNextTier(
+          resolved.stampsToNextTier,
+          templateLanguage,
+        ),
+      };
+    }
+
+    if (field === 'multipassRewardContent') {
+      // The Reward slot describes the FIRST tier of the ladder — the
+      // reward a holder sees on the card face.
+      const firstTier = tiers[0];
+      return {
+        label: t('fieldPreview.multipassRewardContent.label'),
+        value: firstTier
+          ? formatMultipassRewardContent(firstTier, currency, templateLanguage)
+          : '',
+      };
+    }
   }
 
   if (field === 'discountTierBracket') {
@@ -546,7 +591,12 @@ export interface TemplateSettingsLike {
   rewardTiers?: Array<{ name?: string }>;
   cashbackTiers?: Array<{ name?: string }>;
   discountTiers?: Array<{ name?: string; discountPercent?: number }>;
-  multipassTiers?: Array<{ name?: string; rewardType?: MultipassRewardType | null; rewardValue?: number | null }>;
+  multipassTiers?: Array<{
+    name?: string;
+    stampsNeeded?: number;
+    rewardType?: MultipassRewardType | null;
+    rewardValue?: number | null;
+  }>;
   /**
    * Coupon discount type. Matches the shared schema's
    * `.nullable().optional()` semantics — `null` means "user hasn't picked a
@@ -586,8 +636,6 @@ export function deriveTemplateOverrides(
     settings?.couponIssueCount !== undefined && settings.couponIssueCount !== 1
       ? settings.couponIssueCount
       : undefined;
-  const firstMultipassRewardType = settings?.multipassTiers?.[0]?.rewardType ?? null;
-  const firstMultipassRewardValue = settings?.multipassTiers?.[0]?.rewardValue ?? null;
 
   return {
     rewardName,
@@ -601,8 +649,11 @@ export function deriveTemplateOverrides(
     couponDiscountAmount: settings?.couponDiscountAmount,
     couponDiscountPercent: settings?.couponDiscountPercent,
     firstCouponRemainingCount,
-    firstMultipassRewardType,
-    firstMultipassRewardValue,
+    // 2026-11-07 — the ladder replaces the former
+    // `firstMultipassRewardType` / `firstMultipassRewardValue` pair.
+    // The shared normaliser drops rows with a missing reward type, so
+    // a half-configured tier cannot render a broken reward string.
+    multipassTiers: normalizeMultipassTiers(settings?.multipassTiers),
   };
 }
 

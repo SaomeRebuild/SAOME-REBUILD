@@ -53,6 +53,11 @@ const aliasArray: { find: string | RegExp; replacement: string }[] = [
   // BEFORE generic `@saome/shared/logic` per Rule 016 § vitest alias
   // ordering.
   { find: '@saome/shared/logic/visitCount', replacement: resolve(sharedRoot, 'logic/visitCount.ts') },
+  // 2026-11-07 - Multipass tier resolution + the three multipass
+  // face-field formatters (shared between the Wallet payload and the
+  // editor preview). Must come BEFORE generic `@saome/shared/logic`
+  // per Rule 016 § vitest alias ordering.
+  { find: '@saome/shared/logic/multipassTier', replacement: resolve(sharedRoot, 'logic/multipassTier.ts') },
   { find: '@saome/shared/schemas/passValues', replacement: resolve(sharedRoot, 'schemas/passValues.ts') },
   { find: '@saome/shared/schemas', replacement: resolve(sharedRoot, 'schemas/index.ts') },
   { find: '@saome/shared/logic/member', replacement: resolve(sharedRoot, 'logic/member.ts') },

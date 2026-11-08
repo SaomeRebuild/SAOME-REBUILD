@@ -174,7 +174,7 @@ import { useTranslation } from 'react-i18next';
 import type { CardFieldKey } from '@saome/shared/constants/card-fields';
 import type { CardType } from '@saome/shared/schemas/card';
 import type { CouponDiscountType } from '@saome/shared/constants/coupon-card';
-import type { MultipassRewardType } from '@saome/shared/constants/multipass-card';
+import type { MultipassTierConfig } from '@saome/shared/logic/multipassTier';
 import type { StampGridRows } from '@/components/business/stampCard/StampGridPreview/StampGridPreview.types';
 // 2026-10-04 PR — `resolveSlot` extracted to a shared helper so that
 // `TemplateCardPreview.tsx` (Template Library preview) can render the
@@ -327,22 +327,23 @@ interface PassCardPreviewBodyProps {
    */
   couponDiscountPercent?: number | null;
   /**
-   * 2026-09-20 multipass card — First multipass tier reward type from the
-   * editor store (Step 6 `multipassTiers[0].rewardType`).
-   * Used to render the `multipassRewardContent` preview slot:
-   *   - `amount_off` + `firstMultipassRewardValue` → amountFormatTWD/ZAR
-   *   - `percent_off` + `firstMultipassRewardValue` → percentFormat
-   *   - null / undefined → empty string (no placeholder).
+   * 2026-11-07 multipass card — the template's tier ladder from the
+   * editor store (Step 6 `multipassTiers`).
+   *
+   * Used to render the three multipass preview slots with the SAME
+   * shared formatter the backend uses
+   * (`@saome/shared/logic/multipassTier.ts`):
+   *   - `multipassCompleted` → `0次` / `0x` (the initial issuance
+   *     state — a holder who just downloaded the card has no stamps)
+   *   - `multipassPointsToNextTier` → the gap from zero to the next
+   *     tier's threshold
+   *   - `multipassRewardContent` → the FIRST tier's reward
+   *
+   * This REPLACES the former `firstMultipassRewardType` /
+   * `firstMultipassRewardValue` pair — the ladder carries both, plus
+   * the `stampsNeeded` thresholds the "To Next Tier" slot needs.
    */
-  firstMultipassRewardType?: MultipassRewardType | null;
-  /**
-   * 2026-09-20 multipass card — First multipass tier reward value from the
-   * editor store (Step 6 `multipassTiers[0].rewardValue`).
-   * Interpolated into the amountFormatTWD / amountFormatZAR / percentFormat
-   * i18n template for the `multipassRewardContent` preview slot.
-   * Optional — when omitted / null, renders as empty string.
-   */
-  firstMultipassRewardValue?: number | null;
+  multipassTiers?: ReadonlyArray<MultipassTierConfig>;
   /**
    * 2026-09-20 multipass card — First multipass tier name from the editor
    * store (Step 6 `multipassTiers[0].name`). Surfaced as the preview
@@ -411,8 +412,7 @@ export function PassCardPreviewBody({
   couponDiscountType,
   couponDiscountAmount,
   couponDiscountPercent,
-  firstMultipassRewardType,
-  firstMultipassRewardValue,
+  multipassTiers,
   firstMultipassTierName,
 }: PassCardPreviewBodyProps) {
   const { t } = useTranslation('passCard');
@@ -493,8 +493,7 @@ export function PassCardPreviewBody({
     firstCouponRemainingCount,
     currency,
     language,
-    firstMultipassRewardType,
-    firstMultipassRewardValue,
+    multipassTiers,
   };
   const leftPreview = resolveSlot(t, { field: leftField, ...sharedOptions });
   const rightPreview = resolveSlot(t, { field: rightField, ...sharedOptions });

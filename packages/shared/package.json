@@ -45,6 +45,7 @@
     "./logic/passValueErrors": "./logic/passValueErrors.ts",
     "./logic/spendTier": "./logic/spendTier.ts",
     "./logic/visitCount": "./logic/visitCount.ts",
+    "./logic/multipassTier": "./logic/multipassTier.ts",
     "./constants": "./constants/index.ts",
     "./constants/role": "./constants/role.ts",
     "./constants/card-back-fields": "./constants/card-back-fields.ts",

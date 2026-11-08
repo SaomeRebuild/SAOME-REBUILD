@@ -66,6 +66,11 @@ const alias = [
   // BEFORE generic `@saome/shared/logic` per Rule 016 § Vite 8.x alias
   // ordering.
   { find: /^@saome\/shared\/logic\/visitCount$/, replacement: path.resolve(sharedRoot, 'logic/visitCount.ts') },
+  // 2026-11-07 - Multipass tier resolution + the three multipass
+  // face-field formatters (shared between the Wallet payload and the
+  // editor preview). Must come BEFORE generic `@saome/shared/logic`
+  // per Rule 016 § Vite 8.x alias ordering.
+  { find: /^@saome\/shared\/logic\/multipassTier$/, replacement: path.resolve(sharedRoot, 'logic/multipassTier.ts') },
   { find: /^@saome\/shared\/schemas\/passValues$/, replacement: path.resolve(sharedRoot, 'schemas/passValues.ts') },
   { find: /^@saome\/shared\/types\/member$/, replacement: path.resolve(sharedRoot, 'types/member.ts') },
   { find: /^@saome\/shared\/types\/order$/, replacement: path.resolve(sharedRoot, 'types/order.ts') },

@@ -141,25 +141,30 @@ export default {
       amountFormatZAR: 'R{{amount}} off',
       percentFormat: '{{percent}}% off',
     },
-    // ===== MultiPass preview fields (2026-09-20) =====
+    // ===== MultiPass preview fields (2026-09-20; reworked 2026-11-07) =====
     // Step 3 left/right dropdown for multipass cards.
-    //   - multipassCompleted: static demo "1x" (matches availableRewards "2 times" pattern)
-    //   - multipassPointsToNextTier: static demo "2x to complete"
-    //   - multipassRewardContent: store-driven, amount_off → amountFormatTWD/ZAR,
-    //     percent_off → percentFormat (TWD → "NT$10 off", ZAR → "R10 off")
+    //
+    // 2026-11-07 — only the LABELS remain here. The three slots'
+    // VALUES are now produced by
+    // `packages/shared/logic/multipassTier.ts`, the SAME formatter the
+    // backend uses to build the Wallet payload — so the preview and
+    // the issued pass cannot drift.
+    //
+    // The previous static demo values ("1x" / "2x to complete") and
+    // the three amount/percent format templates are REMOVED: they
+    // were a second, independent source of truth for the same
+    // strings, and they already disagreed with the backend (e.g. the
+    // zh-TW ZAR template produced "R10折扣" while the shared
+    // formatter produces "R10 off").
+    //
     // The multipass "Member Level" slot is NOT a dedicated entry here — it
     // reuses the existing common `memberLevel` field, handled by
     // PassCardPreviewBody's `multipass + memberLevel` override branch
     // (mirrors `membership_card` pattern: label = `fieldPreview.memberLevel.label`
     // default, value = `firstMultipassTierName ?? ''`).
-    multipassCompleted: { label: 'Cumulative', value: '1x' },
-    multipassPointsToNextTier: { label: 'To Next Tier', value: '2x to complete' },
-    multipassRewardContent: {
-      label: 'Reward',
-      amountFormatTWD: 'NT${{amount}} off',
-      amountFormatZAR: 'R{{amount}} off',
-      percentFormat: '{{percent}}% off',
-    },
+    multipassCompleted: { label: 'Cumulative' },
+    multipassPointsToNextTier: { label: 'To Next Tier' },
+    multipassRewardContent: { label: 'Reward' },
   },
   // ===== Balance preview — only shown for stamp_card / reward_card / cashback_card =====
   // When Step 1 picks one of these 3 card types, PassCardPreviewHeader's right-side

@@ -9,6 +9,7 @@ import { PreviewWrapper } from './PreviewWrapper';
 import { useCardBuilderStore } from './CardBuilderEditor.store';
 import { api } from '@/config/api';
 import { getAccessToken } from '@/services/authStore';
+import { normalizeMultipassTiers } from '@saome/shared/logic/multipassTier';
 
 export type CardSide = 'front' | 'back';
 
@@ -121,12 +122,18 @@ export function CardBuilderEditorPreview({
   const firstCouponRemainingCount =
     couponIssueCount !== 1 ? couponIssueCount : undefined;
 
-  // 2026-09-20 multipass card — first tier reward type + value for the
-  // `multipassRewardContent` preview slot. Mirrors the firstRewardTierName
-  // derivation pattern: read the first tier from `multipassTiers` and forward
-  // its `rewardType` + `rewardValue` to PassCardPreviewBody.
-  const firstMultipassRewardType = multipassTiers?.[0]?.rewardType ?? null;
-  const firstMultipassRewardValue = multipassTiers?.[0]?.rewardValue ?? null;
+  // 2026-11-07 multipass card — the whole tier ladder is forwarded to
+  // PassCardPreviewBody, which derives the three multipass slots with
+  // the SAME shared formatter the backend uses
+  // (`@saome/shared/logic/multipassTier.ts`). The ladder replaces the
+  // former `firstMultipassRewardType` / `firstMultipassRewardValue`
+  // pair — it carries both, plus the `stampsNeeded` thresholds the
+  // "To Next Tier" slot needs.
+  //
+  // Rows with a missing reward type are dropped by the shared
+  // normaliser, so a half-configured tier cannot render a broken
+  // reward string.
+  const normalizedMultipassTiers = normalizeMultipassTiers(multipassTiers);
   // 2026-09-20 multipass memberLevel (reuse common `memberLevel`):
   // first tier name for the COMMON `memberLevel` preview slot when
   // cardType === 'multipass'. PassCardPreviewBody applies a multipass
@@ -218,8 +225,7 @@ export function CardBuilderEditorPreview({
             couponDiscountType={couponDiscountType}
             couponDiscountAmount={couponDiscountAmount}
             couponDiscountPercent={couponDiscountPercent}
-            firstMultipassRewardType={firstMultipassRewardType}
-            firstMultipassRewardValue={firstMultipassRewardValue}
+            multipassTiers={normalizedMultipassTiers}
             firstMultipassTierName={firstMultipassTierName}
             side={cardSide}
             showPhoneFrame={true}
