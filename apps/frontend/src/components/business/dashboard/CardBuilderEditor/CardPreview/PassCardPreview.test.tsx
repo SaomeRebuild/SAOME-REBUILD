@@ -9,6 +9,16 @@ import { describe, expect, it, vi } from 'vitest';
 import { PassCardPreview } from './PassCardPreview';
 import { PassCardPreviewBack } from './PassCardPreviewBack';
 import { BALANCE_PREVIEW_AMOUNTS } from '@saome/shared/constants/balancePreview';
+import { formatTierAmount } from '@saome/shared/logic/spendTier';
+
+// 2026-11-08 — the balance preview value is produced by `formatTierAmount`,
+// the shared formatter the backend also uses for the Wallet payload. The
+// store's default `language` is 'en', so TWD renders as `NT$ 200`.
+const TWD_BALANCE_TEXT = formatTierAmount(
+  BALANCE_PREVIEW_AMOUNTS.TWD,
+  'TWD',
+  'en',
+);
 
 // Mock: t() returns the key path but with the `fieldPreview.` prefix
 // stripped. The component's `resolveSlot` defensive guard converts any
@@ -171,7 +181,7 @@ describe('PassCardPreview', () => {
     expect(screen.getByText('balancePreview.label')).toBeInTheDocument();
     // Balance value is the resolved string from BALANCE_PREVIEW_AMOUNTS
     // (NOT an i18n key — it's a shared constant value).
-    expect(screen.getByText(BALANCE_PREVIEW_AMOUNTS.TWD)).toBeInTheDocument();
+    expect(screen.getByText(TWD_BALANCE_TEXT)).toBeInTheDocument();
   });
 
   it('renders balance preview for reward_card and cashback_card as well', () => {
@@ -179,14 +189,14 @@ describe('PassCardPreview', () => {
       <PassCardPreview name="測試卡片" cardType="reward_card" />,
     );
     expect(screen.getByText('balancePreview.label')).toBeInTheDocument();
-    expect(screen.getByText(BALANCE_PREVIEW_AMOUNTS.TWD)).toBeInTheDocument();
+    expect(screen.getByText(TWD_BALANCE_TEXT)).toBeInTheDocument();
     unmount1();
 
     const { unmount: unmount2 } = render(
       <PassCardPreview name="測試卡片" cardType="cashback_card" />,
     );
     expect(screen.getByText('balancePreview.label')).toBeInTheDocument();
-    expect(screen.getByText(BALANCE_PREVIEW_AMOUNTS.TWD)).toBeInTheDocument();
+    expect(screen.getByText(TWD_BALANCE_TEXT)).toBeInTheDocument();
     unmount2();
   });
 

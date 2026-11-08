@@ -116,6 +116,26 @@ export type HeaderSlotKind =
 export const UNLIMITED_EXPIRY_VALUE = '∞';
 
 /**
+ * The Passcreator field keys owned by the header slots.
+ *
+ * Derived from the specs below so the union can never drift from the
+ * table it describes: `HEADER_SLOT_KIND_SPECS` is typed
+ * `Record<HeaderSlotKind, HeaderSlotKindSpec>` and each spec's
+ * `passcreatorKey` is one of these literals, so adding a 6th kind
+ * without adding its key here is a compile error.
+ *
+ * Used by the runtime payload code that has to reason about BOTH
+ * namespaces at once — e.g. the type-downgrade drop-set, whose keys
+ * are a mix of card face fields and header slots.
+ */
+export type HeaderSlotPasscreatorKey =
+  | 'memberExpiry'
+  | 'discountExpiry'
+  | 'couponExpiry'
+  | 'balance'
+  | 'giftPoints';
+
+/**
  * The metadata for one header kind.
  *
  * Shared by every card type that maps to this kind — that is the whole
@@ -130,8 +150,12 @@ export interface HeaderSlotKindSpec {
    * `fields.headerFields[0].key` and the `{KeyName}` cross-reference
    * placeholder. It MUST be locale-invariant — a template pushed in
    * zh-TW and one pushed in en must resolve to the SAME slot.
+   *
+   * Typed as `HeaderSlotPasscreatorKey` (not `string`) so a typo in a
+   * spec key is a compile error rather than a key Passcreator never
+   * binds.
    */
-  passcreatorKey: string;
+  passcreatorKey: HeaderSlotPasscreatorKey;
   /**
    * The `data-testid` the frontend preview renders this slot under.
    *
@@ -152,8 +176,13 @@ export interface HeaderSlotKindSpec {
   /**
    * Semantic type of the value (drives the Passcreator `fields[].type`
    * and the runtime formatter's number-vs-string decision).
+   *
+   * `'text'` covers slots whose runtime value is a FORMATTED STRING
+   * (a currency amount with its unit attached). The balance slot is the
+   * current example: the runtime sends `0元` / `NT$ 0` / `R0`, so the
+   * template MUST declare it as text or Passcreator rejects the payload.
    */
-  valueType: 'number' | 'date';
+  valueType: 'number' | 'date' | 'text';
 }
 
 /**
@@ -185,7 +214,12 @@ export const HEADER_SLOT_KIND_SPECS: Record<HeaderSlotKind, HeaderSlotKindSpec> 
     passcreatorKey: 'balance',
     testId: 'balance-preview',
     labelKey: 'balancePreview.label',
-    valueType: 'number',
+    // The runtime value is a CURRENCY AMOUNT WITH ITS UNIT (`0元` /
+    // `NT$ 0` / `R0`), formatted by `formatTierAmount` — the same
+    // helper the discount card's amount slots use. Declaring this slot
+    // as 'number' would make Passcreator reject every push that
+    // carries a formatted balance.
+    valueType: 'text',
   },
   gift_points: {
     passcreatorKey: 'giftPoints',

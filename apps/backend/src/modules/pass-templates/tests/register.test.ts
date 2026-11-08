@@ -510,9 +510,11 @@ describe('registerService', () => {
       // 2026-10-24 — the 4th argument carries the holder's OPENING
       // runtime values. Same wire shape the later PATCH consumes
       // (one contract for create + update). A `reward_card` opens at
-      // zero, so the header balance is 0.
+      // zero, so the header balance amount is 0.
+      // 2026-11-08 — the balance slot now carries the currency amount
+      // WITH its unit, so it is the formatted string `0元`.
       expect.objectContaining({
-        properties: expect.objectContaining({ balance: 0 }),
+        properties: expect.objectContaining({ balance: '0元' }),
       }),
     );
     expect(updateSpy).toHaveBeenCalledWith(

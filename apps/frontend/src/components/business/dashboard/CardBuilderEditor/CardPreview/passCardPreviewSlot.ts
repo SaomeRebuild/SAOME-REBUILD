@@ -726,6 +726,18 @@ export interface HeaderRightSlotInputs {
   /** Balance / discount / multipass preview amount — driven by the
    *  card-level currency selection. */
   currency: Currency;
+  /**
+   * The card's display language.
+   *
+   * 2026-11-08 — drives the UNIT PLACEMENT on the balance slot. The
+   * Wallet shows `0元` (zh-TW) / `NT$ 0` (en) / `R0` (ZAR), so the
+   * preview must place the unit the same way or the editor would
+   * promise a string the issued pass does not show.
+   *
+   * Defaults to 'zh-TW' when omitted — the same default the backend
+   * formatter uses.
+   */
+  language?: PassLanguage;
   /** Locale code for date formatting (zh-TW: YYYY.MM.DD, en: MM.DD.YYYY).
    *  Defaults to empty string (en-style MM.DD.YYYY) when omitted. */
   locale?: string;
@@ -886,12 +898,22 @@ export function resolveHeaderRightSlot(
         testId: spec.testId,
       };
 
-    // 4. balance → balance preview (currency-driven)
+    // 4. balance → balance preview (currency- AND language-driven)
+    //
+    // 2026-11-08: the value is produced by `formatTierAmount` — the
+    // SAME shared function the backend uses to build the Wallet payload.
+    // The preview therefore shows exactly what the issued pass shows
+    // (`0元` for zh-TW TWD, `NT$ 0` for en TWD, `R0` for ZAR) instead
+    // of a stale pre-rendered string.
     case 'balance':
       return {
         kind: 'preview',
         label: t(spec.labelKey),
-        value: BALANCE_PREVIEW_AMOUNTS[currency],
+        value: formatTierAmount(
+          BALANCE_PREVIEW_AMOUNTS[currency],
+          currency,
+          inputs.language ?? 'zh-TW',
+        ),
         testId: spec.testId,
       };
 

@@ -181,11 +181,17 @@ describe('HEADER_SLOT_KIND_SPECS — test id', () => {
 });
 
 describe('HEADER_SLOT_KIND_SPECS — value type', () => {
-  it('expiry kinds are dates, balance / gift points are numbers', () => {
+  it('expiry kinds are dates, gift points are numbers, balance is text', () => {
     expect(HEADER_SLOT_KIND_SPECS.member_expiry.valueType).toBe('date');
     expect(HEADER_SLOT_KIND_SPECS.discount_expiry.valueType).toBe('date');
     expect(HEADER_SLOT_KIND_SPECS.coupon_expiry.valueType).toBe('date');
-    expect(HEADER_SLOT_KIND_SPECS.balance.valueType).toBe('number');
+    // 2026-11-08: the balance slot carries a currency amount WITH its
+    // unit (`0元` / `NT$ 0` / `R0`), so the template must declare it
+    // as text — a `number` declaration makes Passcreator reject the
+    // whole payload.
+    expect(HEADER_SLOT_KIND_SPECS.balance.valueType).toBe('text');
+    // Gift points are a POINT COUNT, not a currency amount — they stay
+    // a plain number.
     expect(HEADER_SLOT_KIND_SPECS.gift_points.valueType).toBe('number');
   });
 });

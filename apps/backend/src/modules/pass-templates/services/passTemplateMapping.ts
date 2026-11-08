@@ -632,8 +632,11 @@ export function mapTemplateToPasscreator(args: MapTemplateToPasscreatorArgs): Pa
         key: headerEntry.key,
         // Field type is required by Passcreator V2 (see
         // `update-a-template.md`). For headerField slots the semantic
-        // type comes from the key itself:
-        //   - 'balance' / 'giftPoints' → 'number'
+        // type comes from the shared slot spec (`HEADER_FIELD_TYPES`),
+        // NOT from a hard-coded list here:
+        //   - 'balance' → 'text' (2026-11-08: the runtime value is a
+        //     currency amount WITH its unit — `0元` / `NT$ 0` / `R0`)
+        //   - 'giftPoints' → 'number' (a point count, not an amount)
         //   - 'memberExpiry' / 'discountExpiry' / 'couponExpiry' → 'date'
         //   - other (future) → 'text'
         // …except for an expiry slot whose template does not guarantee

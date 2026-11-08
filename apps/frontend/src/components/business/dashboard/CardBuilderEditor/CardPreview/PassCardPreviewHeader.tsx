@@ -52,6 +52,12 @@ export function PassCardPreviewHeader({ cardType, issuerLogo, name, textColor, c
   const templateId = useCardBuilderStore.getState().cardId;
   const issuerLogoVersion = useCardBuilderStore.getState().issuerLogoVersion;
   const currency = useCardBuilderStore((s) => s.currency);
+  // 2026-11-08 — the card's display language. The balance preview
+  // renders the currency amount through `formatTierAmount`, whose unit
+  // PLACEMENT depends on the language (`200元` for zh-TW, `NT$ 200` for
+  // en). Without this the editor would always show the zh-TW form
+  // while the issued pass follows the template's language.
+  const cardLanguage = useCardBuilderStore((s) => s.language);
   // 2026-09-13 member expiry preview: read hasExpiry + expiryDate from store.
   // hasExpiry is reactive (toggled in Step 6). expiryDate is reactive (set in
   // Step 2 via ExpiryDateField).
@@ -90,6 +96,9 @@ export function PassCardPreviewHeader({ cardType, issuerLogo, name, textColor, c
     discountSpecificExpiryDate,
     passValidDays,
     currency,
+    // The card's display language — drives the unit placement on the
+    // balance preview amount (zh-TW suffix vs en prefix).
+    language: cardLanguage,
     // Defensive i18n lookup: existing PassCardPreview.test.tsx mocks do
     // NOT provide `i18n` in the useTranslation return value, so we must
     // tolerate a missing i18n object here (the date formatter falls

@@ -156,6 +156,7 @@ export const CARD_FIELD_KEYS = [
  * `hideOnCardTypes` field on `CardFieldDefinition` (2026-09-13).
  */
 import type { CardType } from '../schemas/card';
+import type { HeaderSlotPasscreatorKey } from './headerSlots';
 
 export type CardFieldKey = (typeof CARD_FIELD_KEYS)[number];
 
@@ -414,10 +415,25 @@ export const CARD_FIELDS: readonly CardFieldDefinition[] = [
  * same commit, so newly pushed templates declare the right type.
  * This set covers the templates pushed BEFORE that change.
  *
+ * 2026-11-08 — the header `balance` slot joined the set. Its runtime
+ * value is now a currency amount WITH its unit (`0元` / `NT$ 0` /
+ * `R0`), formatted by `formatTierAmount` — the same "number + unit"
+ * contract the discount and multipass slots follow. A legacy template
+ * declaring `balance` as `number` would reject the string and take
+ * the whole payload down with it.
+ *
+ * The set spans TWO namespaces: card face fields (`CardFieldKey`) and
+ * header slots (`HeaderSlotPasscreatorKey`). The runtime payload
+ * carries both in one flat object — the header slot's value lands
+ * under its own Passcreator key — so the drop check must recognise
+ * both kinds of key.
+ *
  * @see runs/decisions/2026-10-27-pass-holder-spend-and-discount-tier.md
  * @see runs/decisions/2026-10-27-visit-count-unit-display.md
  */
-export const TYPE_DOWNGRADED_TEXT_FIELDS: ReadonlySet<CardFieldKey> =
+export const TYPE_DOWNGRADED_TEXT_FIELDS: ReadonlySet<
+  CardFieldKey | HeaderSlotPasscreatorKey
+> =
   new Set([
     'pointsToNextTierDiscount',
     'discountTierBracket',
@@ -426,4 +442,5 @@ export const TYPE_DOWNGRADED_TEXT_FIELDS: ReadonlySet<CardFieldKey> =
     'multipassCompleted',
     'multipassPointsToNextTier',
     'multipassRewardContent',
+    'balance',
   ]);

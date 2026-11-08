@@ -10,6 +10,7 @@ import {
   TYPE_DOWNGRADED_TEXT_FIELDS,
   type CardFieldKey,
 } from '@saome/shared/constants/card-fields';
+import type { HeaderSlotPasscreatorKey } from '@saome/shared/constants/headerSlots';
 import { requireEnv } from './env';
 import { passcreatorFetch } from './transport';
 import {
@@ -236,7 +237,7 @@ export async function issuePass(
   // A missing tier slot is a far better outcome than no pass.
   const createDroppableKeys = Object.keys(runtimeData).filter(
     (key) =>
-      TYPE_DOWNGRADED_TEXT_FIELDS.has(key as CardFieldKey) &&
+      TYPE_DOWNGRADED_TEXT_FIELDS.has(key as CardFieldKey | HeaderSlotPasscreatorKey) &&
       typeof runtimeData[key] === 'string',
   );
 
@@ -682,7 +683,7 @@ export async function updatePassValues(
   );
   const typeDowngradedKeys = Object.keys(data).filter(
     (key) =>
-      TYPE_DOWNGRADED_TEXT_FIELDS.has(key as CardFieldKey) &&
+      TYPE_DOWNGRADED_TEXT_FIELDS.has(key as CardFieldKey | HeaderSlotPasscreatorKey) &&
       typeof data[key] === 'string',
   );
   const droppableKeys = [...sentinelKeys, ...typeDowngradedKeys];

@@ -410,15 +410,59 @@ describe('updatePassValues — the "∞" sentinel fallback', () => {
     fetchSpy.mockResolvedValueOnce(
       makeResponse({
         status: 400,
-        body: { success: false, errors: [{ property: 'balance', message: 'must be a number' }] },
+        body: { success: false, errors: [{ property: 'phone', message: 'must be a number' }] },
       }),
     );
 
     await expect(
-      updatePassValues(VALID_ENV, IDENTIFIER, { properties: { balance: 'x' } }),
+      updatePassValues(VALID_ENV, IDENTIFIER, { properties: { phone: 'x' } }),
     ).rejects.toBeInstanceOf(BadGatewayError);
 
     expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  // 2026-11-08 — the balance slot now carries a currency amount WITH its
+  // unit (`0元` / `NT$ 0` / `R0`), so it is a STRING. A template pushed
+  // before the downgrade still declares `balance` as `number` and
+  // rejects the string with a 400 — which used to take the WHOLE PATCH
+  // down (every other field stopped syncing too).
+  //
+  // The drop-and-retry fallback must recognise `balance` as a
+  // type-risky key and drop ONLY it on the retry.
+  it('retries WITHOUT the balance slot when a legacy template rejects the unit string (regression — 2026-11-08)', async () => {
+    fetchSpy
+      // 1st PATCH → 400 (the template still declares `balance` as `number`).
+      .mockResolvedValueOnce(
+        makeResponse({
+          status: 400,
+          body: {
+            success: false,
+            errors: [{ property: 'balance', message: 'must be a number' }],
+          },
+        }),
+      )
+      // 2nd PATCH (no balance) → 200.
+      .mockResolvedValueOnce(makeResponse({ status: 200, body: { success: true } }))
+      // Read-back GET.
+      .mockResolvedValueOnce(
+        makeResponse({
+          status: 200,
+          body: makeGetSingleBody({ phone: '0900000000' }),
+        }),
+      );
+
+    const result = await updatePassValues(VALID_ENV, IDENTIFIER, {
+      properties: { balance: '0元', phone: '0900000000' },
+    });
+
+    // The retry dropped ONLY the type-risky balance — the phone landed.
+    const retryInit = fetchSpy.mock.calls[1]?.[1] as RequestInit;
+    const retryBody = JSON.parse(retryInit.body as string);
+    expect(retryBody.data).not.toHaveProperty('balance');
+    expect(retryBody.data.phone).toBe('0900000000');
+
+    // The caller is told the update was only partially applied.
+    expect(result.degraded).toBe(true);
   });
 
   it('rethrows the ORIGINAL error when the retry also fails', async () => {

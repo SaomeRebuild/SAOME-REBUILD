@@ -34,11 +34,29 @@ import { useTranslation } from 'react-i18next';
 import { PassCardPreviewHeader } from './PassCardPreviewHeader';
 import { useCardBuilderStore } from '../CardBuilderEditor.store';
 import { BALANCE_PREVIEW_AMOUNTS } from '@saome/shared/constants/balancePreview';
+import { formatTierAmount } from '@saome/shared/logic/spendTier';
 import { GIFT_POINTS_PREVIEW_VALUE } from '@saome/shared/constants/gift-card';
 import {
   HEADER_SLOTS,
   HEADER_SLOT_KIND_SPECS,
 } from '@saome/shared/constants/headerSlots';
+
+// 2026-11-08 — the balance preview value is produced by `formatTierAmount`,
+// the same shared formatter the backend uses for the Wallet payload. The
+// store's default `language` is 'en', so TWD renders as `NT$ 200` and ZAR
+// as `R100`. Computing the expectation through the same formatter keeps
+// the test honest: it asserts the SHARED contract, not a hard-coded
+// string that could drift from the runtime.
+const TWD_BALANCE_TEXT = formatTierAmount(
+  BALANCE_PREVIEW_AMOUNTS.TWD,
+  'TWD',
+  'en',
+);
+const ZAR_BALANCE_TEXT = formatTierAmount(
+  BALANCE_PREVIEW_AMOUNTS.ZAR,
+  'ZAR',
+  'en',
+);
 
 /** Every card type the shared header-slot spec declares — the input domain
  *  of the header right slot. Derived from the spec itself (rather than
@@ -109,27 +127,27 @@ describe('PassCardPreviewHeader — balance preview for target card types (TWD d
       // Label is an i18n key (mock returns key as text)
       expect(screen.getByText('balancePreview.label')).toBeInTheDocument();
       // Value is the resolved string from BALANCE_PREVIEW_AMOUNTS (NOT an i18n key)
-      expect(screen.getByText(BALANCE_PREVIEW_AMOUNTS.TWD)).toBeInTheDocument();
+      expect(screen.getByText(TWD_BALANCE_TEXT)).toBeInTheDocument();
       // The ZAR variant must NOT appear
-      expect(screen.queryByText(BALANCE_PREVIEW_AMOUNTS.ZAR)).toBeNull();
+      expect(screen.queryByText(ZAR_BALANCE_TEXT)).toBeNull();
     },
   );
 });
 
 // ─── Currency switch (reactive store update) ───────────────────────────────
-// store.currency === 'ZAR' switches the value to BALANCE_PREVIEW_AMOUNTS.ZAR.
+// store.currency === 'ZAR' switches the value to ZAR_BALANCE_TEXT.
 describe('PassCardPreviewHeader — currency switch', () => {
   it('cardType="stamp_card" + currency=ZAR renders the ZAR amount string (not TWD)', () => {
     useCardBuilderStore.setState({ currency: 'ZAR' });
     render(<PassCardPreviewHeader cardType="stamp_card" />);
-    expect(screen.getByText(BALANCE_PREVIEW_AMOUNTS.ZAR)).toBeInTheDocument();
-    expect(screen.queryByText(BALANCE_PREVIEW_AMOUNTS.TWD)).toBeNull();
+    expect(screen.getByText(ZAR_BALANCE_TEXT)).toBeInTheDocument();
+    expect(screen.queryByText(TWD_BALANCE_TEXT)).toBeNull();
   });
 
   it('reactive: cardType="reward_card" + initial TWD → setState ZAR → re-render shows ZAR amount', () => {
     useCardBuilderStore.setState({ currency: 'TWD' });
     render(<PassCardPreviewHeader cardType="reward_card" />);
-    expect(screen.getByText(BALANCE_PREVIEW_AMOUNTS.TWD)).toBeInTheDocument();
+    expect(screen.getByText(TWD_BALANCE_TEXT)).toBeInTheDocument();
 
     // Switch currency while the component is mounted; the hook subscription
     // should trigger a re-render with the ZAR value.
@@ -137,8 +155,8 @@ describe('PassCardPreviewHeader — currency switch', () => {
       useCardBuilderStore.setState({ currency: 'ZAR' });
     });
 
-    expect(screen.getByText(BALANCE_PREVIEW_AMOUNTS.ZAR)).toBeInTheDocument();
-    expect(screen.queryByText(BALANCE_PREVIEW_AMOUNTS.TWD)).toBeNull();
+    expect(screen.getByText(ZAR_BALANCE_TEXT)).toBeInTheDocument();
+    expect(screen.queryByText(TWD_BALANCE_TEXT)).toBeNull();
   });
 });
 
@@ -193,7 +211,7 @@ describe('PassCardPreviewHeader — typography', () => {
 
   it('non-compact: value class contains text-sm font-bold', () => {
     render(<PassCardPreviewHeader cardType="stamp_card" />);
-    const valueSpan = screen.getByText(BALANCE_PREVIEW_AMOUNTS.TWD);
+    const valueSpan = screen.getByText(TWD_BALANCE_TEXT);
     expect(valueSpan.className).toContain('text-sm');
     expect(valueSpan.className).toContain('font-bold');
   });
@@ -207,7 +225,7 @@ describe('PassCardPreviewHeader — typography', () => {
 
   it('compact: value class contains text-[11px] font-bold', () => {
     render(<PassCardPreviewHeader cardType="stamp_card" compact />);
-    const valueSpan = screen.getByText(BALANCE_PREVIEW_AMOUNTS.TWD);
+    const valueSpan = screen.getByText(TWD_BALANCE_TEXT);
     expect(valueSpan.className).toContain('text-[11px]');
     expect(valueSpan.className).toContain('font-bold');
   });
@@ -221,7 +239,7 @@ describe('PassCardPreviewHeader — typography', () => {
     };
     render(<PassCardPreviewHeader cardType="stamp_card" />);
     const labelSpan = screen.getByText('balancePreview.label');
-    const valueSpan = screen.getByText(BALANCE_PREVIEW_AMOUNTS.TWD);
+    const valueSpan = screen.getByText(TWD_BALANCE_TEXT);
     const labelPx = Object.entries(TAILWIND_TEXT_TO_PX).find(([cls]) =>
       labelSpan.className.includes(cls),
     )?.[1];
@@ -248,7 +266,7 @@ describe('PassCardPreviewHeader — balance block layout', () => {
   it('label span comes before value span in DOM order (vertical stacking)', () => {
     render(<PassCardPreviewHeader cardType="stamp_card" />);
     const labelSpan = screen.getByText('balancePreview.label');
-    const valueSpan = screen.getByText(BALANCE_PREVIEW_AMOUNTS.TWD);
+    const valueSpan = screen.getByText(TWD_BALANCE_TEXT);
     // Both spans share the same parent (the balance block)
     expect(labelSpan.parentElement).toBe(valueSpan.parentElement);
     // In document order, label appears before value
@@ -803,8 +821,8 @@ describe('PassCardPreviewHeader — gift points preview for gift_card (2026-09-2
     useCardBuilderStore.setState({ currency: 'TWD' });
     const { unmount } = render(<PassCardPreviewHeader cardType="gift_card" />);
     expect(screen.getByText(GIFT_POINTS_PREVIEW_VALUE)).toBeInTheDocument();
-    expect(screen.queryByText(BALANCE_PREVIEW_AMOUNTS.TWD)).toBeNull();
-    expect(screen.queryByText(BALANCE_PREVIEW_AMOUNTS.ZAR)).toBeNull();
+    expect(screen.queryByText(TWD_BALANCE_TEXT)).toBeNull();
+    expect(screen.queryByText(ZAR_BALANCE_TEXT)).toBeNull();
     unmount();
 
     // Switch to ZAR and re-render — value must still be the hardcoded
@@ -812,8 +830,8 @@ describe('PassCardPreviewHeader — gift points preview for gift_card (2026-09-2
     useCardBuilderStore.setState({ currency: 'ZAR' });
     render(<PassCardPreviewHeader cardType="gift_card" />);
     expect(screen.getByText(GIFT_POINTS_PREVIEW_VALUE)).toBeInTheDocument();
-    expect(screen.queryByText(BALANCE_PREVIEW_AMOUNTS.TWD)).toBeNull();
-    expect(screen.queryByText(BALANCE_PREVIEW_AMOUNTS.ZAR)).toBeNull();
+    expect(screen.queryByText(TWD_BALANCE_TEXT)).toBeNull();
+    expect(screen.queryByText(ZAR_BALANCE_TEXT)).toBeNull();
   });
 
   it('gift_card is the ONLY card type that renders the gift-points block', () => {

@@ -291,7 +291,7 @@ describe('mapTemplateToPasscreator — fields (header / primary / secondary / ba
       r2PublicUrl: R2_URL,
     });
     expect(body.fields.headerFields).toEqual([
-      { key: 'balance', type: 'number', label: '餘額', value: '{balance}' },
+      { key: 'balance', type: 'text', label: '餘額', value: '{balance}' },
     ]);
     expect(body.fields.primaryFields).toEqual([]);
   });
@@ -314,7 +314,7 @@ describe('mapTemplateToPasscreator — fields (header / primary / secondary / ba
       language: 'en',
       r2PublicUrl: R2_URL,
     });
-    expect(body.fields.headerFields[0]).toEqual({ key: 'balance', type: 'number', label: 'Balance', value: '{balance}' });
+    expect(body.fields.headerFields[0]).toEqual({ key: 'balance', type: 'text', label: 'Balance', value: '{balance}' });
     expect(body.fields.secondaryFields[0]?.label).toBe('Phone');
     expect(body.fields.secondaryFields[1]?.label).toBe('Email');
   });
@@ -347,7 +347,7 @@ describe('mapTemplateToPasscreator — fields (header / primary / secondary / ba
     row.settings.leftField = 'memberLevel';
     const body = mapTemplateToPasscreator({ template: row, language: 'zh-TW', r2PublicUrl: R2_URL });
     expect(body.fields.headerFields).toEqual([
-      { key: 'balance', type: 'number', label: '餘額', value: '{balance}' },
+      { key: 'balance', type: 'text', label: '餘額', value: '{balance}' },
     ]);
     expect(body.fields.primaryFields).toEqual([]);
     expect(body.fields.secondaryFields[0]).toEqual({ key: 'memberLevel', type: 'text', label: '獎勵', value: '{memberLevel}' });
@@ -528,7 +528,7 @@ describe('mapTemplateToPasscreator — cardType-aware memberLevel override (seco
     expect(body.fields.primaryFields).toEqual([]);
     expect(body.fields.secondaryFields[0]).toEqual({ key: 'memberLevel', type: 'text', label: '獎勵', value: '{memberLevel}' });
     expect(body.fields.secondaryFields[1]).toEqual({ key: 'memberLevel', type: 'text', label: '獎勵', value: '{memberLevel}' });
-    expect(body.fields.headerFields[0]).toEqual({ key: 'balance', type: 'number', label: '餘額', value: '{balance}' });
+    expect(body.fields.headerFields[0]).toEqual({ key: 'balance', type: 'text', label: '餘額', value: '{balance}' });
   });
 
   it('reward_card pushes 獎勵 (zh-TW) for secondaryFields[0]', () => {
@@ -937,13 +937,27 @@ describe('mapTemplateToPasscreator — expiry slot field type (2026-10-26)', () 
     expect(body.fields.headerFields[0]?.type).toBe('date');
   });
 
-  it('balance-kind card types are UNCHANGED (the slot is a number, never an expiry slot)', () => {
+  it('balance-kind card types use the balance slot (never an expiry slot)', () => {
     const body = mapTemplateToPasscreator({
       template: makeRow({ card_type: 'reward_card' }),
       language: 'en',
       r2PublicUrl: R2_URL,
     });
     expect(body.fields.headerFields[0]?.key).toBe('balance');
+    // 2026-11-08: the balance slot carries a currency amount WITH its
+    // unit (`0元` / `NT$ 0` / `R0`), so the template must declare it as
+    // text. A `number` declaration makes Passcreator reject the whole
+    // payload when the runtime sends the formatted string.
+    expect(body.fields.headerFields[0]?.type).toBe('text');
+  });
+
+  it('the gift points slot stays a number (points are not a currency amount)', () => {
+    const body = mapTemplateToPasscreator({
+      template: makeRow({ card_type: 'gift_card' }),
+      language: 'en',
+      r2PublicUrl: R2_URL,
+    });
+    expect(body.fields.headerFields[0]?.key).toBe('giftPoints');
     expect(body.fields.headerFields[0]?.type).toBe('number');
   });
 });

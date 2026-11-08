@@ -340,8 +340,8 @@ export interface FormatPassValuesInput {
    */
   discountTier?: ResolvedSpendTier | null;
   /**
-   * The template's currency. Drives the unit on the discount card's
-   * amount slots.
+   * The template's currency. Drives the unit on every currency-denominated
+   * slot — the discount card's amount slots AND the balance slot.
    *
    * Defaults to 'TWD' when omitted — the same default the rest of
    * the codebase uses for an unset template currency.
@@ -401,6 +401,12 @@ export function formatPassValues(input: FormatPassValuesInput): PasscreatorPassV
   // function scope so both branches read the SAME value.
   const language = input.language ?? 'zh-TW';
 
+  // The TEMPLATE's currency — shared by every currency-denominated slot
+  // (the discount amount slots and the balance slot). Hoisted to
+  // function scope so every branch reads the SAME value, and so the
+  // balance slot and the discount slots can never disagree on the unit.
+  const currency = input.currency ?? 'TWD';
+
   const slot = getHeaderSlot(cardType);
   // No card type → the template binds nothing yet. An empty payload is
   // the safe answer: sending nothing upstream leaves the pass as-is.
@@ -417,9 +423,21 @@ export function formatPassValues(input: FormatPassValuesInput): PasscreatorPassV
       // balance-kind card type would fail to compile here.
       const metric = HEADER_BALANCE_METRIC[cardType as BalanceCardType];
       const value = snapshot.metrics[metric];
-      properties[spec.passcreatorKey] = value;
-      // The stored value strip mirrors the header number EXACTLY, so
-      // the two renderings can never disagree.
+      // The balance slot renders a CURRENCY AMOUNT, so it carries a
+      // unit — formatted through the SAME `formatTierAmount` helper the
+      // discount card's amount slots use, so the two can never drift on
+      // unit placement (zh-TW suffix vs en prefix) or rounding.
+      properties[spec.passcreatorKey] = formatTierAmount(
+        value,
+        currency,
+        language,
+      );
+      // The stored value strip stays a NUMBER: Passcreator V3 types
+      // `storedValue` as float and renders it with its own currency
+      // formatting. Sending a formatted string here would be rejected
+      // upstream. The header slot and the stored-value strip therefore
+      // carry the SAME amount in two different representations — the
+      // strip adds its own unit, the header slot carries ours.
       result.storedValue = value;
       break;
     }
@@ -475,7 +493,6 @@ export function formatPassValues(input: FormatPassValuesInput): PasscreatorPassV
   // removed on 2026-10-27 for exactly this reason.
   if (cardType === 'discount_card' && input.discountTier) {
     const tier = input.discountTier;
-    const currency = input.currency ?? 'TWD';
 
     for (const fieldKey of boundFieldKeys ?? []) {
       if (!fieldKey) continue;
@@ -528,7 +545,6 @@ export function formatPassValues(input: FormatPassValuesInput): PasscreatorPassV
   // The generic loop below MUST NOT also write these keys: they are
   // absent from `FACE_FIELD_METRIC` for exactly this reason.
   if (cardType === 'multipass' && input.multipassTiers?.length) {
-    const currency = input.currency ?? 'TWD';
     const stampCount = snapshot.metrics.stampCount;
     const resolved = resolveMultipassTier(input.multipassTiers, stampCount);
     // The Reward slot describes the FIRST tier of the ladder — the

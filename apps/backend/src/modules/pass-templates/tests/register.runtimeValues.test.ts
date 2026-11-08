@@ -426,7 +426,10 @@ describe('registerService — runtime value initialization', () => {
       'pc-tpl-1',
       expect.objectContaining({ name: validPayload.name }),
       expect.objectContaining({
-        properties: expect.objectContaining({ balance: 0 }),
+        // 2026-11-08: the balance slot carries the currency amount WITH
+        // its unit, so it is a formatted string (`0元`), not a bare
+        // number. `storedValue` stays numeric.
+        properties: expect.objectContaining({ balance: '0元' }),
       }),
     );
   });

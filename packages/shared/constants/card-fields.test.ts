@@ -34,6 +34,7 @@ import {
   TYPE_DOWNGRADED_TEXT_FIELDS,
   type FieldSemanticType,
 } from './card-fields';
+import { HEADER_SLOT_KIND_SPECS } from './headerSlots';
 
 const VALID_SEMANTIC_TYPES: ReadonlySet<FieldSemanticType> = new Set([
   'text',
@@ -175,5 +176,32 @@ describe('CARD_FIELDS — v12 schema conformance (regression — 2026-10-12)', (
         `${key} must be in TYPE_DOWNGRADED_TEXT_FIELDS`,
       ).toBe(true);
     }
+  });
+
+  it('TYPE_DOWNGRADED_TEXT_FIELDS covers the header balance slot (regression — 2026-11-08)', () => {
+    // The balance slot is a HEADER slot, not a card face field — but
+    // its runtime value now carries a currency unit (`0元` / `NT$ 0` /
+    // `R0`), so a template pushed before the downgrade (which declares
+    // `balance` as `number`) rejects the string with a 400 that takes
+    // the WHOLE payload down.
+    //
+    // Without this membership, the 400-drop-and-retry fallback would
+    // not know to drop `balance`, and the holder's pass would fail to
+    // sync entirely — including every other field in the payload.
+    expect(
+      TYPE_DOWNGRADED_TEXT_FIELDS.has('balance'),
+      'balance must be in TYPE_DOWNGRADED_TEXT_FIELDS',
+    ).toBe(true);
+  });
+
+  it('the balance slot is declared as a text slot, matching the unit-carrying value', () => {
+    // The drop-set only helps if the NEWLY pushed templates declare the
+    // right type — otherwise every push would need the fallback.
+    // `HEADER_SLOT_KIND_SPECS.balance.valueType` is the single source
+    // of truth for the Passcreator `fields[].type` declaration.
+    expect(
+      HEADER_SLOT_KIND_SPECS.balance.valueType,
+      'balance must be declared as a text slot',
+    ).toBe('text');
   });
 });

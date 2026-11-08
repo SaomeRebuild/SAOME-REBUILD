@@ -26,6 +26,7 @@ import {
   type PassCardSlotTranslator,
 } from './passCardPreviewSlot';
 import { BALANCE_PREVIEW_AMOUNTS } from '@saome/shared/constants/balancePreview';
+import { formatTierAmount } from '@saome/shared/logic/spendTier';
 import { GIFT_POINTS_PREVIEW_VALUE } from '@saome/shared/constants/gift-card';
 import {
   formatMultipassPointsToNextTier,
@@ -253,7 +254,13 @@ describe('resolveHeaderRightSlot — branch order (regression — 2026-10-05)', 
       if (slot.kind === 'preview') {
         expect(slot.testId).toBe('balance-preview');
         expect(slot.label).toBe('balancePreview.label');
-        expect(slot.value).toBe(BALANCE_PREVIEW_AMOUNTS.TWD);
+        // 2026-11-08: the balance preview value is produced by
+        // `formatTierAmount` — the SAME shared formatter the backend
+        // uses for the Wallet payload. `language` is not provided, so it
+        // falls back to the backend's default 'zh-TW' → `200元`.
+        expect(slot.value).toBe(
+          formatTierAmount(BALANCE_PREVIEW_AMOUNTS.TWD, 'TWD', 'zh-TW'),
+        );
       }
     },
   );
@@ -270,7 +277,9 @@ describe('resolveHeaderRightSlot — branch order (regression — 2026-10-05)', 
       if (slot.kind === 'preview') {
         expect(slot.testId).toBe('balance-preview');
         expect(slot.label).toBe('balancePreview.label');
-        expect(slot.value).toBe(BALANCE_PREVIEW_AMOUNTS.ZAR);
+        expect(slot.value).toBe(
+          formatTierAmount(BALANCE_PREVIEW_AMOUNTS.ZAR, 'ZAR', 'zh-TW'),
+        );
       }
     },
   );

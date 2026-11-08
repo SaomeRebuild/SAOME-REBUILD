@@ -320,9 +320,12 @@ describe('syncValuesToPasscreator', () => {
 
     // 2026-10-27: the visit counter is a "number + unit" pack, so it
     // is a STRING (`0 次`), not a bare number.
+    // 2026-11-08: the balance slot is a currency amount WITH its unit
+    // (`0元`), so it is a STRING too. `storedValue` stays a NUMBER —
+    // Passcreator V3 types it float and formats it itself.
     expect(patchSpy).toHaveBeenCalledWith(ENV, IDENTIFIER, {
       storedValue: 0,
-      properties: { balance: 0, visitCount: '0 次' },
+      properties: { balance: '0元', visitCount: '0 次' },
     });
     expect(result.verified).toBe(true);
   });
