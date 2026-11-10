@@ -32,7 +32,16 @@ import {
 const ALL_CARD_TYPES: CardType[] = [...cardTypeSchema.options];
 
 function delta(
-  metric: 'giftPoints' | 'pointsBalance' | 'spendAccumulated' | 'visitCount' | 'stampCount',
+  metric:
+    | 'giftPoints'
+    | 'pointsBalance'
+    | 'spendAccumulated'
+    | 'visitCount'
+    | 'stampCount'
+    | 'stampBalance'
+    | 'rewardBalance'
+    | 'multipassBalance'
+    | 'cashbackBalance',
   amount: number,
   at: string,
 ): PassEvent {
@@ -123,6 +132,10 @@ describe('buildInitialMetrics — gift points vs other metrics', () => {
         spendAccumulated: 0,
         visitCount: 0,
         stampCount: 0,
+        stampBalance: 0,
+        rewardBalance: 0,
+        multipassBalance: 0,
+        cashbackBalance: 0,
       });
     }
   });
@@ -243,6 +256,64 @@ describe('reducePassValues — the shared derivation', () => {
     expect(snapshot.metrics.visitCount).toBe(1);
     expect(snapshot.metrics.stampCount).toBe(2);
     expect(snapshot.metrics.giftPoints).toBe(0);
+  });
+
+  it('accumulates a BALANCE metric delta (the Scanner feed for the header slot)', () => {
+    // 2026-11-10: each balance card type has its own monetary metric.
+    // The Scanner feeds it through the ordinary `metric_delta` event —
+    // no new event type, no special reducer branch.
+    const registered = buildInitialValues({
+      cardType: 'stamp_card',
+      expiryRule: { mode: 'never' },
+      issuedOn: '2026-10-23',
+      at: '2026-10-23T08:00:00.000Z',
+    });
+    const snapshot = reducePassValues([
+      registered,
+      delta('stampBalance', 100, '2026-10-24T08:00:00.000Z'),
+      delta('stampBalance', 50.5, '2026-10-25T08:00:00.000Z'),
+    ]);
+    expect(snapshot.metrics.stampBalance).toBe(150.5);
+    // The other balance metrics stay untouched — no cross-contamination.
+    expect(snapshot.metrics.rewardBalance).toBe(0);
+    expect(snapshot.metrics.multipassBalance).toBe(0);
+    expect(snapshot.metrics.cashbackBalance).toBe(0);
+  });
+
+  it('treats a LEGACY registered event (six legacy metrics only) as zero balances', () => {
+    // 2026-11-10 regression: the four balance metrics are new, so a
+    // `registered` event written before the split carries only the six
+    // legacy keys. The reducer must not carry that absence forward —
+    // a later `metric_delta` against a missing key would otherwise
+    // compute `undefined + delta` -> NaN.
+    const legacyRegistered = {
+      type: 'registered',
+      at: '2026-10-23T08:00:00.000Z',
+      payload: {
+        metrics: {
+          giftPoints: 100,
+          pointsBalance: 0,
+          carryoverBalance: 0,
+          spendAccumulated: 0,
+          visitCount: 0,
+          stampCount: 0,
+        },
+        expiryDate: null,
+      },
+    } as unknown as PassEvent;
+
+    const snapshot = reducePassValues([
+      legacyRegistered,
+      delta('stampBalance', 50, '2026-10-24T08:00:00.000Z'),
+    ]);
+
+    // The legacy values survive...
+    expect(snapshot.metrics.giftPoints).toBe(100);
+    // ...the absent balance key defaults to 0 instead of NaN.
+    expect(snapshot.metrics.stampBalance).toBe(50);
+    expect(snapshot.metrics.rewardBalance).toBe(0);
+    expect(snapshot.metrics.multipassBalance).toBe(0);
+    expect(snapshot.metrics.cashbackBalance).toBe(0);
   });
 });
 

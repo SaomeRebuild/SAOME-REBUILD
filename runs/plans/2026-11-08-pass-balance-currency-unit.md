@@ -76,3 +76,22 @@ Wallet 上的「餘額」欄位從裸數字 `0` 改成帶單位的字串，並�
 1. **既有模板必須重推 Step 8 才會顯示帶單位的餘額。** 在此之前走 400 fallback：其他槽位照常同步，餘額槽位留空（`degraded = true`）。
 2. **`balance` 的 metric 綁定仍各卡不同**（stamp → `stampCount`、reward → `pointsBalance`、cashback → `spendAccumulated`）。本次只補單位。
 3. **預覽與 runtime 的對齊目前靠人記得**——同型 drift（預覽給的值 ≠ Wallet 給的值）在半年內已出現兩次（multipass i18n 示意值、本次預格式化金額字串），需要常態化檢查手段。
+
+---
+
+## 勘誤（2026-11-10）
+
+> 本節由 `runs/decisions/2026-11-10-pass-balance-metric-split.md` 追加。**上方原文保留不改寫**。
+
+本計畫的「規格 § Runtime 派發」寫著：
+
+> **`storedValue` 維持數字**——Passcreator V3 契約是 `float`，Wallet 右上角的儲值條會自己用貨幣格式呈現。header slot 與 `storedValue` 是兩件事。
+
+**「Wallet 右上角的儲值條」是憑空想像的產品表面。** 全 repo 搜尋確認：SAOME 沒有任何 UI 讀取 `storedValue`（前端唯一的同名識別字是 `useStorage.ts` 的 localStorage state，與 Passcreator 無關）。上游回應裡的 `storedValue` 欄位是**上游的資料形狀**，不代表 SAOME 有綁定它。
+
+後果：
+
+1. 2026-11-10 起 `storedValue` 已**完整移除**（型別 / payload 組裝 / read-back 比對三層）。移除不產生可見變更——原本就沒有東西顯示它。
+2. 「已知限制 2」提到的 `balance` metric 綁定錯配（stamp → `stampCount` 等）已一併解決：header 槽位改讀四個專屬貨幣 metric。
+
+詳見 `runs/decisions/2026-11-10-pass-balance-metric-split.md`。

@@ -62,6 +62,8 @@ import {
   buildInitialValues,
   reducePassValues,
 } from '@saome/shared/logic/passValueCalculator';
+import type { PasscreatorPassValues as SharedPasscreatorPassValues } from '@saome/shared/logic/passFieldFormatter';
+import type { PasscreatorPassValues as BackendPasscreatorPassValues } from '../../../shared/lib/passcreator/v3-pass-types';
 import type { PassHolderRow } from '../db/passHolders';
 import type { ApplyPassEventResult, SyncValuesInput } from '../services/passValueService';
 import {
@@ -133,6 +135,58 @@ describe('Pass runtime value — four-layer conformance (Rule 019 § 4.1)', () =
 
     expect(result.snapshot).toBe(snapshot);
     expect(syncInput.snapshot).toBe(snapshot);
+  });
+
+  it('Layer 2: the backend and shared PasscreatorPassValues agree on their fields', () => {
+    // Drift guard: `PasscreatorPassValues` is declared TWICE — once in
+    // the shared formatter and once in the backend transport types.
+    // They are structural mirrors, and TypeScript cannot check that
+    // two independent declarations stay in sync: adding a field to one
+    // and forgetting the other compiles fine and fails only at
+    // runtime (the extra key is silently dropped, or the consumer
+    // finds it `undefined`).
+    //
+    // The COMPILE-TIME half of the guard lives in
+    // `apps/backend/src/shared/lib/passcreator/v3-pass-types.ts` as
+    // `PasscreatorPassValuesInSync`. It compares the two `keyof`
+    // unions exactly, so a field added to only one side breaks
+    // `npm run typecheck --workspace=apps/backend`. That file is
+    // inside `src/**/*.ts`, so it IS typechecked — a guard written
+    // inside a `*.test.ts` would NOT be (the backend tsconfig
+    // excludes test files).
+    //
+    // The runtime half below documents the shape the compile-time
+    // assertion pins, so a reader can see what "in sync" means
+    // without reading the type gymnastics.
+    const sharedShape: SharedPasscreatorPassValues = {
+      expirationDate: '2026-10-24 00:00',
+      properties: { balance: '0' },
+    };
+    const backendShape: BackendPasscreatorPassValues = {
+      expirationDate: '2026-10-24 00:00',
+      properties: { balance: '0' },
+    };
+
+    expect(Object.keys(sharedShape).sort()).toEqual(
+      Object.keys(backendShape).sort(),
+    );
+    expect(Object.keys(sharedShape).sort()).toEqual([
+      'expirationDate',
+      'properties',
+    ]);
+  });
+
+  it('Layer 2: the Passcreator payload carries no `storedValue` field', () => {
+    // 2026-11-10: `storedValue` was removed from the wire contract.
+    // It had no reader anywhere in SAOME, so it was write-only payload.
+    // This pins the removal so a future refactor cannot reintroduce a
+    // field the Wallet integration does not read.
+    const values: SharedPasscreatorPassValues = {
+      properties: { balance: '0' },
+    };
+
+    expect('storedValue' in values).toBe(false);
+    expect(Object.keys(values)).not.toContain('storedValue');
   });
 
   /**

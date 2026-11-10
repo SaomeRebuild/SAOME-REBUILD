@@ -113,20 +113,64 @@ export interface PassIssueHolderData {
  *
  * Field semantics (Passcreator V3 contract — verified against
  * https://developer.passcreator.com/en/api/v3/pass):
- *   - `storedValue` — the pass-level stored balance (a float).
  *   - `expirationDate` — the pass expiry, formatted `Y-m-d H:i`.
  *   - `properties` — per-field values, keyed by the TEMPLATE's field
  *     keys (the same `{KeyName}` cross-reference names the template
  *     push declared). Only keys the template actually binds appear.
+ *
+ * NOTE (2026-11-10): the pass-level `storedValue` field was REMOVED
+ * from this contract. SAOME has no surface that reads it (no stored-
+ * value strip exists in the Wallet integration), so it was write-only
+ * payload. The header balance slot carries the value, already
+ * formatted with its currency unit.
  */
 export interface PasscreatorPassValues {
-  /** The pass-level stored balance (a float upstream). */
-  storedValue?: number;
   /** The pass expiry, Passcreator-formatted (`Y-m-d H:i`). */
   expirationDate?: string;
   /** Per-field values, keyed by the template's field keys. */
   properties: Record<string, string | number>;
 }
+
+/**
+ * Compile-time drift guard (Layer 2 of Rule 019 § 4.1).
+ *
+ * `PasscreatorPassValues` is declared TWICE — here and in
+ * `packages/shared/logic/passFieldFormatter.ts`. TypeScript cannot
+ * check two independent declarations against each other on its own:
+ * adding a field to one side and forgetting the other compiles
+ * cleanly and only fails at runtime, where the mismatch shows up as a
+ * silently dropped key (the shared formatter's `z.object` strips
+ * unknown keys) or an `undefined` on the consumer side.
+ *
+ * This alias makes the two shapes provably identical AT COMPILE TIME.
+ * It is a type-level assertion, not a runtime value, so it costs
+ * nothing at runtime.
+ *
+ * The comparison is on the EXACT key sets, not on assignability.
+ * Mutual assignability is too weak here: an EXTRA OPTIONAL field on
+ * one side is still mutually assignable (the other side's value is
+ * simply `undefined` for it), so an optional field added to only one
+ * declaration would slip through. `Equal` below compares the two key
+ * unions with the standard function-signature identity check, which
+ * is exact: any key present on one side and absent on the other makes
+ * it resolve to `false`, and `Assert` then fails its constraint —
+ * breaking the build with a type error.
+ *
+ * The alias is exported so the conformance test can assert on it too.
+ */
+type Equal<X, Y> =
+  (<T>() => T extends X ? 1 : 2) extends <T>() => T extends Y ? 1 : 2
+    ? true
+    : false;
+
+type Assert<T extends true> = T;
+
+export type PasscreatorPassValuesInSync = Assert<
+  Equal<
+    keyof PasscreatorPassValues,
+    keyof import('@saome/shared/logic/passFieldFormatter').PasscreatorPassValues
+  >
+>;
 
 /**
  * The result of a per-pass value update.

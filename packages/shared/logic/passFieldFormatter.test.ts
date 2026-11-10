@@ -71,7 +71,6 @@ describe('formatPassValues — all 8 card types', () => {
       boundFieldKeys: ['visitCount'],
     });
     expect(result.properties).toEqual({});
-    expect(result.storedValue).toBeUndefined();
     expect(result.expirationDate).toBeUndefined();
   });
 });
@@ -156,60 +155,57 @@ describe('formatPassValues — gift points vs currency balance', () => {
     }
   });
 
-  it('a gift card NEVER emits a storedValue (points are not currency)', () => {
-    const result = formatPassValues({
-      cardType: 'gift_card',
-      snapshot: snapshot({ metrics: { ...emptyPassValuesMetrics(), giftPoints: 500 } }),
-      boundFieldKeys: [],
-    });
-    expect(result.storedValue).toBeUndefined();
-  });
-
-  it('the balance cards DO emit a storedValue equal to the balance AMOUNT', () => {
+  it('the payload NEVER carries a `storedValue` (the field was removed 2026-11-10)', () => {
+    // The pass-level `storedValue` had no reader anywhere in SAOME —
+    // there is no stored-value strip in the Wallet integration. It was
+    // write-only payload, so it is gone from the contract.
     for (const cardType of ['stamp_card', 'reward_card', 'cashback_card', 'multipass'] as const) {
       const result = formatPassValues({
         cardType,
         snapshot: snapshot({
-          metrics: { ...emptyPassValuesMetrics(), stampCount: 7, pointsBalance: 7, spendAccumulated: 7 },
+          metrics: {
+            ...emptyPassValuesMetrics(),
+            stampBalance: 7,
+            rewardBalance: 7,
+            multipassBalance: 7,
+            cashbackBalance: 7,
+          },
         }),
         boundFieldKeys: [],
       });
-      // 2026-11-08: the header property is a formatted STRING (`7元`)
-      // while `storedValue` stays the raw NUMBER (7) — Passcreator V3
-      // types `storedValue` as float and formats it itself. So the two
-      // can no longer be compared for equality directly; the invariant
-      // is that both describe the SAME amount.
-      expect(result.properties.balance).toBe('7元');
-      expect(result.storedValue).toBe(7);
+      expect(result, cardType).not.toHaveProperty('storedValue');
     }
   });
 
-  it('each balance card type reads ITS OWN metric (no cross-contamination)', () => {
+  it('each balance card type reads ITS OWN balance metric (no cross-contamination)', () => {
+    // Each balance card type has its own monetary metric, so a reward
+    // balance can never leak into a cashback slot (or into a stamp
+    // slot). The old mapping — one shared count metric per family —
+    // is exactly what this pins down.
     const metrics = {
       ...emptyPassValuesMetrics(),
-      stampCount: 11,
-      pointsBalance: 22,
-      spendAccumulated: 33,
+      stampBalance: 11,
+      rewardBalance: 22,
+      multipassBalance: 44,
+      cashbackBalance: 33,
+      // The legacy count metrics are still present and must NOT be
+      // used by the balance slot.
+      stampCount: 999,
+      pointsBalance: 999,
+      spendAccumulated: 999,
     };
-    // 2026-11-08: the balance property is now the formatted amount
-    // (currency + unit), so the assertion reads the formatted string.
-    // The metric each card type reads is still visible through
-    // `storedValue`, which stays numeric.
+
     const stamp = formatPassValues({ cardType: 'stamp_card', snapshot: snapshot({ metrics }), boundFieldKeys: [] });
     expect(stamp.properties.balance).toBe('11元');
-    expect(stamp.storedValue).toBe(11);
 
     const reward = formatPassValues({ cardType: 'reward_card', snapshot: snapshot({ metrics }), boundFieldKeys: [] });
     expect(reward.properties.balance).toBe('22元');
-    expect(reward.storedValue).toBe(22);
 
     const cashback = formatPassValues({ cardType: 'cashback_card', snapshot: snapshot({ metrics }), boundFieldKeys: [] });
     expect(cashback.properties.balance).toBe('33元');
-    expect(cashback.storedValue).toBe(33);
 
     const multipass = formatPassValues({ cardType: 'multipass', snapshot: snapshot({ metrics }), boundFieldKeys: [] });
-    expect(multipass.properties.balance).toBe('11元');
-    expect(multipass.storedValue).toBe(11);
+    expect(multipass.properties.balance).toBe('44元');
   });
 });
 
@@ -304,7 +300,7 @@ describe('formatPassValues — only BOUND keys are emitted', () => {
  * collected. A wrong number on a live Wallet card is worse than an
  * unset slot, so these are deliberately NOT emitted.
  *
- * The header `balance` slot is unaffected: it reads `stampCount`
+ * The header `balance` slot is unaffected: it reads `stampBalance`
  * through `HEADER_BALANCE_METRIC` (a separate, exact mapping).
  */
 describe('formatPassValues — template-derived stamp fields are NOT emitted', () => {
@@ -335,12 +331,7 @@ describe('formatPassValues — template-derived stamp fields are NOT emitted', (
       expect(result.properties).not.toHaveProperty(fieldKey);
       // The header balance is still emitted — the slot under test is
       // the only thing that must be absent.
-      //
-      // 2026-11-08: the balance property carries the currency amount
-      // WITH its unit (`3元`), so it is a string — the amount itself
-      // (3) stays a number on `storedValue`.
-      expect(result.properties.balance).toBe('3元');
-      expect(result.storedValue).toBe(3);
+      expect(result.properties.balance).toBe('0元');
     },
   );
 
@@ -423,29 +414,30 @@ describe('formatPassValues — value types', () => {
     }
   });
 
-  it('a fractional spendAccumulated stays a number', () => {
+  it('a fractional cashbackBalance stays a number', () => {
     const result = formatPassValues({
       cardType: 'cashback_card',
       snapshot: snapshot({
-        metrics: { ...emptyPassValuesMetrics(), spendAccumulated: 199.99 },
+        metrics: {
+          ...emptyPassValuesMetrics(),
+          cashbackBalance: 199.99,
+          spendAccumulated: 199.99,
+        },
       }),
       boundFieldKeys: ['accumulatedSpendCashback'],
     });
-    // 2026-11-08: the header balance slot is now a currency amount WITH
-    // its unit → the formatted string. The cashback FACE field stays a
-    // raw number (it is a metric, not a unit-carrying display string),
-    // and `storedValue` stays numeric for the same reason.
+    // The header balance slot is a currency amount WITH its unit → the
+    // formatted string, read from `cashbackBalance`. The cashback FACE
+    // field stays a raw number (it is a metric, not a unit-carrying
+    // display string) and still reads `spendAccumulated`.
     expect(result.properties.balance).toBe('199.99元');
     expect(result.properties.accumulatedSpendCashback).toBe(199.99);
-    expect(result.storedValue).toBe(199.99);
   });
 
-  // 2026-11-08 — the balance slot renders a CURRENCY AMOUNT WITH ITS
-  // UNIT. These pin the exact rendering matrix plus the two invariants
-  // that keep the change safe:
-  //   - `storedValue` stays a NUMBER (Passcreator V3 types it float).
-  //   - the unit comes from the SAME `formatTierAmount` the discount
-  //     card's amount slots use, so the two cannot drift.
+  // The balance slot renders a CURRENCY AMOUNT WITH ITS UNIT. These pin
+  // the exact rendering matrix plus the invariant that keeps the change
+  // safe: the unit comes from the SAME `formatTierAmount` the discount
+  // card's amount slots use, so the two cannot drift.
   describe('balance slot carries a currency unit', () => {
     const balanceOf = (
       currency: 'TWD' | 'ZAR',
@@ -455,7 +447,7 @@ describe('formatPassValues — value types', () => {
       formatPassValues({
         cardType: 'stamp_card',
         snapshot: snapshot({
-          metrics: { ...emptyPassValuesMetrics(), stampCount: amount },
+          metrics: { ...emptyPassValuesMetrics(), stampBalance: amount },
         }),
         boundFieldKeys: [],
         currency,
@@ -477,25 +469,15 @@ describe('formatPassValues — value types', () => {
       expect(balanceOf('ZAR', 'en', 0).properties.balance).toBe('R0');
     });
 
-    it('storedValue stays a NUMBER (Passcreator V3 float contract)', () => {
-      // The header slot is a formatted string; the stored-value strip
-      // is a raw float. Both describe the same amount.
-      const result = balanceOf('TWD', 'zh-TW', 1234);
-      expect(result.properties.balance).toBe('1234元');
-      expect(result.storedValue).toBe(1234);
-      expect(typeof result.storedValue).toBe('number');
-    });
-
     it('defaults to TWD + zh-TW when currency / language are omitted', () => {
       const result = formatPassValues({
         cardType: 'stamp_card',
         snapshot: snapshot({
-          metrics: { ...emptyPassValuesMetrics(), stampCount: 5 },
+          metrics: { ...emptyPassValuesMetrics(), stampBalance: 5 },
         }),
         boundFieldKeys: [],
       });
       expect(result.properties.balance).toBe('5元');
-      expect(result.storedValue).toBe(5);
     });
 
     it('a non-finite amount renders the invalid-value placeholder', () => {
@@ -504,7 +486,7 @@ describe('formatPassValues — value types', () => {
       const result = formatPassValues({
         cardType: 'stamp_card',
         snapshot: snapshot({
-          metrics: { ...emptyPassValuesMetrics(), stampCount: Number.NaN },
+          metrics: { ...emptyPassValuesMetrics(), stampBalance: Number.NaN },
         }),
         boundFieldKeys: [],
       });

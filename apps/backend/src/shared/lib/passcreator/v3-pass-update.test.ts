@@ -136,24 +136,24 @@ describe('updatePassValues — body shape', () => {
     expect(body.data).not.toHaveProperty('expirationDate');
   });
 
-  it('includes storedValue when provided', async () => {
+  it('NEVER sends a pass-level `storedValue` (the field was removed 2026-11-10)', async () => {
+    // The pass-level `storedValue` had no reader in SAOME — there is no
+    // stored-value strip in the Wallet integration. The contract no
+    // longer carries it, so nothing can send it.
     fetchSpy
       .mockResolvedValueOnce(makeResponse({ status: 200, body: { success: true } }))
       .mockResolvedValueOnce(
-        makeResponse({
-          status: 200,
-          body: makeGetSingleBody({ balance: 5, storedValue: 5 }),
-        }),
+        makeResponse({ status: 200, body: makeGetSingleBody({ balance: 5 }) }),
       );
 
     await updatePassValues(VALID_ENV, IDENTIFIER, {
-      storedValue: 5,
       properties: { balance: 5 },
     });
 
     const init = fetchSpy.mock.calls[0]?.[1] as RequestInit;
     const body = JSON.parse(init.body as string);
-    expect(body.data.storedValue).toBe(5);
+    expect(body.data).not.toHaveProperty('storedValue');
+    expect(body.data.balance).toBe(5);
   });
 
   it('includes expirationDate in the Passcreator Y-m-d H:i format', async () => {

@@ -47,6 +47,16 @@ describe('passValueMetricSchema', () => {
     expect(PASS_VALUE_METRICS).not.toContain('balance');
   });
 
+  it('exposes a SEPARATE balance metric per balance card type', () => {
+    // The header balance slot renders a CURRENCY amount, so each of the
+    // four balance card types needs its own monetary metric — a shared
+    // one would let a reward balance leak into a cashback slot.
+    expect(PASS_VALUE_METRICS).toContain('stampBalance');
+    expect(PASS_VALUE_METRICS).toContain('rewardBalance');
+    expect(PASS_VALUE_METRICS).toContain('multipassBalance');
+    expect(PASS_VALUE_METRICS).toContain('cashbackBalance');
+  });
+
   it('metric names are unique', () => {
     expect(new Set(PASS_VALUE_METRICS).size).toBe(PASS_VALUE_METRICS.length);
   });
@@ -61,13 +71,37 @@ describe('passValuesMetricsSchema', () => {
       spendAccumulated: 0,
       visitCount: 0,
       stampCount: 0,
+      stampBalance: 0,
+      rewardBalance: 0,
+      multipassBalance: 0,
+      cashbackBalance: 0,
     });
   });
 
-  it('rejects a missing metric (a partial snapshot is a bug, not a default)', () => {
+  it('rejects a missing LEGACY metric (a partial snapshot is a bug, not a default)', () => {
     const partial = { ...emptyPassValuesMetrics() } as Record<string, unknown>;
     delete partial.giftPoints;
     expect(passValuesMetricsSchema.safeParse(partial).success).toBe(false);
+  });
+
+  it('defaults a missing BALANCE metric to 0 (legacy snapshots predate the split)', () => {
+    // The four balance metrics are the only optional ones — they were
+    // introduced after the first six, so every snapshot written before
+    // the split is missing them. A hard requirement would reject all of
+    // those rows; the default keeps them readable.
+    const legacy = {
+      giftPoints: 0,
+      pointsBalance: 0,
+      carryoverBalance: 0,
+      spendAccumulated: 0,
+      visitCount: 0,
+      stampCount: 0,
+    };
+    const parsed = passValuesMetricsSchema.parse(legacy);
+    expect(parsed.stampBalance).toBe(0);
+    expect(parsed.rewardBalance).toBe(0);
+    expect(parsed.multipassBalance).toBe(0);
+    expect(parsed.cashbackBalance).toBe(0);
   });
 
   it('rejects negative balances for the accumulators', () => {
@@ -128,6 +162,24 @@ describe('passValuesMetricsSchema', () => {
         spendAccumulated: 199.99,
       }).success,
     ).toBe(true);
+  });
+
+  it('allows a fractional balance metric (a currency amount, not a count)', () => {
+    expect(
+      passValuesMetricsSchema.safeParse({
+        ...emptyPassValuesMetrics(),
+        stampBalance: 199.99,
+      }).success,
+    ).toBe(true);
+  });
+
+  it('rejects a negative balance metric (a remaining balance cannot be negative)', () => {
+    expect(
+      passValuesMetricsSchema.safeParse({
+        ...emptyPassValuesMetrics(),
+        cashbackBalance: -0.01,
+      }).success,
+    ).toBe(false);
   });
 });
 
@@ -320,9 +372,17 @@ describe('passEventSchema — delta integrality is PER METRIC', () => {
 });
 
 describe('PASS_VALUE_INTEGER_METRICS — the per-metric integrality rule', () => {
-  it('covers every metric except spendAccumulated', () => {
+  it('covers every metric except the currency ones (spendAccumulated + the four balances)', () => {
+    // The currency metrics accumulate money, and money has cents.
+    const currencyMetrics = [
+      'spendAccumulated',
+      'stampBalance',
+      'rewardBalance',
+      'multipassBalance',
+      'cashbackBalance',
+    ];
     expect([...PASS_VALUE_INTEGER_METRICS].sort()).toEqual(
-      [...PASS_VALUE_METRICS].filter((m) => m !== 'spendAccumulated').sort(),
+      [...PASS_VALUE_METRICS].filter((m) => !currencyMetrics.includes(m)).sort(),
     );
   });
 
@@ -343,7 +403,6 @@ describe('PASS_VALUE_NON_NEGATIVE_METRICS — the per-metric sign rule', () => {
       [...PASS_VALUE_METRICS].filter((m) => m !== 'carryoverBalance').sort(),
     );
   });
-
   it('agrees with the metric schema (a negative value is rejected for exactly these metrics)', () => {
     for (const metric of PASS_VALUE_METRICS) {
       const negative = passValuesMetricsSchema.safeParse({

@@ -209,9 +209,6 @@ export async function issuePass(
   // so nesting them under a `properties` key would send a field
   // named "properties" that no template binds.
   const runtimeData: Record<string, string | number> = { ...(values?.properties ?? {}) };
-  if (values?.storedValue !== undefined) {
-    runtimeData.storedValue = values.storedValue;
-  }
   if (values?.expirationDate !== undefined) {
     runtimeData.expirationDate = values.expirationDate;
   }
@@ -635,9 +632,6 @@ export async function updatePassValues(
   // time. Nesting them would send a field named "properties" that no
   // template binds.
   const data: Record<string, string | number> = { ...values.properties };
-  if (values.storedValue !== undefined) {
-    data.storedValue = values.storedValue;
-  }
   if (values.expirationDate !== undefined) {
     data.expirationDate = values.expirationDate;
   }
@@ -752,13 +746,6 @@ export async function updatePassValues(
       }
     }
 
-    if (values.storedValue !== undefined) {
-      const got = normalizeComparableValue(upstream.storedValue);
-      if (got === null || got !== normalizeComparableValue(values.storedValue)) {
-        mismatchedFields.push('storedValue');
-      }
-    }
-
     if (values.expirationDate !== undefined) {
       const got = normalizeComparableValue(upstream.expirationDate);
       if (got === null || got !== normalizeComparableValue(values.expirationDate)) {
@@ -800,7 +787,6 @@ export async function updatePassValues(
  */
 function extractUpdateReadBack(parsed: unknown): {
   properties: Record<string, unknown>;
-  storedValue?: unknown;
   expirationDate?: unknown;
 } {
   const empty = { properties: {} as Record<string, unknown> };
@@ -818,11 +804,9 @@ function extractUpdateReadBack(parsed: unknown): {
 
   const out: {
     properties: Record<string, unknown>;
-    storedValue?: unknown;
     expirationDate?: unknown;
   } = { properties };
 
-  if (d.storedValue !== undefined) out.storedValue = d.storedValue;
   if (d.expirationDate !== undefined) out.expirationDate = d.expirationDate;
 
   return out;

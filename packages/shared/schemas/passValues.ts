@@ -28,6 +28,15 @@
  *   - `spendAccumulated` — cashback / discount: cumulative SPEND amount
  *                      (the quantity a tier threshold is compared against).
  *   - `carryoverBalance` — reserved for the `N − M` carryover rule.
+ *   - `stampBalance` / `rewardBalance` / `multipassBalance` /
+ *     `cashbackBalance` — the header "balance" slot of the four
+ *     balance card types. Each card type has its OWN metric, so a
+ *     reward balance can never be rendered into a cashback slot.
+ *     These are monetary amounts (currency), not counts.
+ *
+ * The balance metrics are the only four that are OPTIONAL on the wire
+ * (`.default(0)`) — they were introduced later than the rest, so
+ * legacy snapshots do not carry them.
  *
  * A gift card's `giftPoints` and a reward card's `pointsBalance` are
  * both "points", but they live in different products and are not
@@ -76,6 +85,21 @@ export const PASS_VALUE_METRICS = [
   'visitCount',
   /** Stamp counter (stamp / multipass cards). */
   'stampCount',
+  /**
+   * Balance card headers: the remaining monetary value of a stamp
+   * card, expressed as a currency amount.
+   *
+   * The stamp *count* lives in `stampCount`; this metric is the
+   * monetary value of the accumulated stamps. It is a currency
+   * amount (fractions allowed), never a count.
+   */
+  'stampBalance',
+  /** Balance card headers: remaining reward points value, as currency. */
+  'rewardBalance',
+  /** Balance card headers: remaining multipass value, as currency. */
+  'multipassBalance',
+  /** Balance card headers: remaining cashback value, as currency. */
+  'cashbackBalance',
 ] as const;
 
 export const passValueMetricSchema = z.enum(PASS_VALUE_METRICS);
@@ -88,6 +112,10 @@ export type PassValueMetric = z.infer<typeof passValueMetricSchema>;
  * bug, not a rounding opportunity. `spendAccumulated` is the single
  * exception: it accumulates currency amounts, and 199.99 is a
  * perfectly ordinary value.
+ *
+ * The four balance metrics (`stampBalance`, `rewardBalance`,
+ * `multipassBalance`, `cashbackBalance`) are currency amounts too, so
+ * they are excluded for the same reason as `spendAccumulated`.
  *
  * The set is a *per-metric* rule, not a blanket one. Two metrics in
  * the same snapshot can have different integrality requirements,
@@ -105,9 +133,19 @@ export const PASS_VALUE_INTEGER_METRICS = [
 /**
  * The metrics whose value MUST NOT go below zero.
  *
- * Every accumulator grows upward. The single exception is
- * `carryoverBalance`, which is a signed `N − M` difference — a
- * negative intermediate value is representable by design.
+ * Most of these are pure accumulators — they grow upward and are
+ * never spent. The balance metrics (`stampBalance`, `rewardBalance`,
+ * `multipassBalance`, `cashbackBalance`) and `pointsBalance` are
+ * SPENDABLE balances: they go DOWN when the holder redeems, and a
+ * redemption larger than the balance is rejected rather than
+ * clamped (Decision Log 決定八).
+ *
+ * A balance is therefore different from an accumulator in DIRECTION,
+ * not in sign: both are floored at zero.
+ *
+ * The single exception is `carryoverBalance`, which is a signed
+ * `N − M` difference — a negative intermediate value is representable
+ * by design (決定九).
  */
 export const PASS_VALUE_NON_NEGATIVE_METRICS = [
   'giftPoints',
@@ -115,6 +153,10 @@ export const PASS_VALUE_NON_NEGATIVE_METRICS = [
   'spendAccumulated',
   'visitCount',
   'stampCount',
+  'stampBalance',
+  'rewardBalance',
+  'multipassBalance',
+  'cashbackBalance',
 ] as const;
 
 /**
@@ -180,7 +222,7 @@ export const passEventTimestampSchema = z.string().datetime({ offset: true });
  *
  * `carryoverBalance` is intentionally allowed to be signed — it is a
  * difference (`N − M`), so a negative intermediate value is
- * representable. Every other metric is a non-negative accumulator.
+ * representable. Every other metric is non-negative.
  */
 export const passValuesMetricsSchema = z.object({
   giftPoints: passMetricValueSchema('giftPoints'),
@@ -189,6 +231,20 @@ export const passValuesMetricsSchema = z.object({
   spendAccumulated: passMetricValueSchema('spendAccumulated'),
   visitCount: passMetricValueSchema('visitCount'),
   stampCount: passMetricValueSchema('stampCount'),
+  /**
+   * The four balance-card header metrics are OPTIONAL on the wire and
+   * default to `0`.
+   *
+   * Reason: they were introduced after the first six, so snapshots and
+   * `registered` events written before the split do not carry them.
+   * A hard requirement would reject every legacy row; a default keeps
+   * old data readable while the backfill migration makes it physically
+   * consistent.
+   */
+  stampBalance: passMetricValueSchema('stampBalance').default(0),
+  rewardBalance: passMetricValueSchema('rewardBalance').default(0),
+  multipassBalance: passMetricValueSchema('multipassBalance').default(0),
+  cashbackBalance: passMetricValueSchema('cashbackBalance').default(0),
 });
 export type PassValuesMetrics = z.infer<typeof passValuesMetricsSchema>;
 
@@ -298,5 +354,9 @@ export function emptyPassValuesMetrics(): PassValuesMetrics {
     spendAccumulated: 0,
     visitCount: 0,
     stampCount: 0,
+    stampBalance: 0,
+    rewardBalance: 0,
+    multipassBalance: 0,
+    cashbackBalance: 0,
   };
 }

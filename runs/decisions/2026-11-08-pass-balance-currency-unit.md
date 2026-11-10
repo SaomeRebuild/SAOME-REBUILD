@@ -125,3 +125,42 @@ demo 值保留原本的 1:0.5 匯率（TWD 200 ↔ ZAR 100），所以預覽外�
 - `runs/decisions/2026-10-26-pass-unlimited-expiry-slot.md` — `∞` sentinel（降級集合的起源）
 - `packages/shared/logic/spendTier.ts` — `formatTierAmount`（本計畫直接沿用）
 - `DEV/11-2026/1108-pass-balance-currency-unit.md` — 本次的 DEV LOG
+
+---
+
+## 勘誤（2026-11-10）
+
+> 本節由 `runs/decisions/2026-11-10-pass-balance-metric-split.md` 追加。**上方原文保留不改寫**，僅標記錯誤前提。
+
+### 錯誤前提：「Wallet 右上角的儲值條」不存在
+
+本檔「決定二」原文寫道：
+
+> `result.storedValue` 是 Passcreator V3 契約裡的 `float`……且 Wallet 右上角的儲值條**本來就會自己用貨幣格式呈現**。
+
+**後半句是憑空想像的產品表面。** 2026-11-10 的全 repo 搜尋查證結果：
+
+| 位置 | 查證結果 |
+|---|---|
+| `apps/frontend/**` | 唯一的 `storedValue` 是 `useStorage.ts` 的 localStorage state，與 Passcreator 無關 |
+| `apps/backend/src/**` | 只有三處**寫入 / 轉送**，沒有任何**讀者** |
+| `packages/shared/**` | 只有 formatter 的寫入端 |
+| `fixtures/passcreator/v3/v3-list.json` | 每筆 pass 都帶 `storedValue` —— 這是**上游資料形狀**，不代表 SAOME 模板有綁定它 |
+
+SAOME **沒有儲值條這個 surface**。`storedValue` 從未被任何 UI 讀取，它是一條寫了沒人看的 payload。
+
+### 兩點修正
+
+1. **本檔「決定二」的前半句仍然正確** —— `storedValue` 的上游型別確實是 `float`，塞字串會違反上游契約。型別判斷沒錯，錯的是「它是為了給儲值條用」這個理由。
+2. **「已知限制」第 2 條的敘述已過時** —— 該條說 `balance` 的 metric 綁定「仍各卡不同（stamp → `stampCount`、reward → `pointsBalance`、cashback → `spendAccumulated`）」。2026-11-10 起已改為四個專屬貨幣 metric（`stampBalance` / `rewardBalance` / `multipassBalance` / `cashbackBalance`），詳見新 Decision Log。
+
+### 對本檔決策的影響
+
+- 「決定一 / 決定三 / 決定四 / 決定五 / 決定六」**全部不受影響**——共用 `formatTierAmount`、`balance` slot 降為 `text`、併入降級集合、預覽改用共享 formatter、預覽語言來源是模板語言、不動 `giftPoints`。這些都建立在「餘額槽位顯示的是貨幣金額」這個**正確**前提上。
+- 只有「決定二」的理由敘述是錯的。2026-11-10 的新決策把 `storedValue` **完整移除**（三層：型別 / payload 組裝 / read-back 比對），因為它沒有任何讀者。
+
+### 教訓
+
+上游 API 回應的欄位形狀**不等於**自家有對應的 UI surface。「上游有這個欄位，所以我們要送這個欄位」是一個會自我強化的錯誤推理鏈——它讓 write-only payload 看起來像功能需求。
+
+詳見 `runs/improvements/feedback/20261110-upstream-payload-shape-is-not-a-ui-surface.md`。

@@ -9,7 +9,6 @@
  *
  * ```ts
  * interface PasscreatorPassValues {
- *   storedValue?: number;
  *   expirationDate?: string;              // Passcreator: 'Y-m-d H:i'
  *   properties: Record<string, string | number>;
  * }
@@ -87,16 +86,6 @@ import {
  * (Layer 2 of the contract sync, per Rule 019 § 4.1).
  */
 export interface PasscreatorPassValues {
-  /**
-   * The pass-level stored balance (a float upstream). Emitted only for
-   * the balance-kind cards, and always with the SAME number as the
-   * `balance` header property — so the Wallet's header and its
-   * stored-value strip can never disagree.
-   *
-   * NOT emitted for gift cards: a point count is not a currency
-   * amount, and rendering "500" as a stored value would mislabel it.
-   */
-  storedValue?: number;
   /**
    * The pass's expiry timestamp, Passcreator-formatted (`Y-m-d H:i`).
    * Omitted when the card never expires.
@@ -195,9 +184,10 @@ export interface PasscreatorPassValues {
  * ladder via `logic/multipassTier.ts`. It is no longer a bare
  * metric read.
  *
- * The header `balance` slot is unaffected: it reads `stampCount`
+ * The header `balance` slot is unaffected: it reads `stampBalance`
  * through `HEADER_BALANCE_METRIC` (a separate, exact mapping — the
- * "餘額 / Balance" slot on a stamp card IS the collected count).
+ * "balance" slot on a stamp card is the MONETARY value of the
+ * collected stamps, not the stamp count itself).
  *
  * Adding a key here means "this field shows exactly this runtime
  * metric" — the label and the metric must mean the same thing.
@@ -256,27 +246,30 @@ type BalanceCardType = (typeof BALANCE_CARD_TYPES)[number];
  * Which canonical metric backs the header balance slot, per card type.
  *
  * The four balance-kind card types share ONE Passcreator key
- * (`balance`) but count DIFFERENT things:
+ * (`balance`) but each has its OWN metric. The slot renders a
+ * MONETARY amount (currency units), so each card type needed a
+ * dedicated currency metric:
  *
- *   - stamp_card / multipass → stamps collected
- *   - reward_card            → points earned
- *   - cashback_card          → accumulated spend
+ *   - stamp_card   → `stampBalance`   (monetary value of the stamps)
+ *   - reward_card  → `rewardBalance`  (monetary value of the points)
+ *   - cashback_card→ `cashbackBalance`(monetary value of the cashback)
+ *   - multipass    → `multipassBalance`(monetary value of the passes)
  *
- * The mapping is explicit per card type rather than a single global
+ * Before 2026-11-10 the slot was backed by the COUNT metrics
+ * (`stampCount` / `pointsBalance` / `spendAccumulated`), which made a
+ * stamp count render as a currency amount — a unit mismatch.
+ * The dedicated metrics fix that; the count metrics keep driving the
+ * card FACE fields (`totalStamps` and friends), where they belong.
+ *
+ * The mapping stays explicit per card type rather than a single global
  * "balance metric", because a global mapping is exactly how a gift
  * card's points would end up in the balance slot.
- *
- * NOTE: the cashback semantics (whether cashback keeps the `balance`
- * slot at all) are explicitly deferred to the Scanner-phase plan — see
- * `runs/plans/2026-10-24-pass-scanner-event-semantics.md`. What is NOT
- * deferred is the separation: no card type's points ever feed another
- * card type's slot.
  */
 const HEADER_BALANCE_METRIC: Record<BalanceCardType, PassValueMetric> = {
-  stamp_card: 'stampCount',
-  reward_card: 'pointsBalance',
-  cashback_card: 'spendAccumulated',
-  multipass: 'stampCount',
+  stamp_card: 'stampBalance',
+  reward_card: 'rewardBalance',
+  cashback_card: 'cashbackBalance',
+  multipass: 'multipassBalance',
 };
 
 /**
@@ -432,18 +425,11 @@ export function formatPassValues(input: FormatPassValuesInput): PasscreatorPassV
         currency,
         language,
       );
-      // The stored value strip stays a NUMBER: Passcreator V3 types
-      // `storedValue` as float and renders it with its own currency
-      // formatting. Sending a formatted string here would be rejected
-      // upstream. The header slot and the stored-value strip therefore
-      // carry the SAME amount in two different representations — the
-      // strip adds its own unit, the header slot carries ours.
-      result.storedValue = value;
       break;
     }
     case 'gift_points': {
       // Gift points are a POINT COUNT, not a currency amount — they go
-      // into their own property and never into `storedValue`.
+      // into their own property and never into the balance slot.
       properties[spec.passcreatorKey] = snapshot.metrics.giftPoints;
       break;
     }

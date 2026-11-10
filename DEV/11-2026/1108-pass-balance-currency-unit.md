@@ -225,3 +225,40 @@ value: formatTierAmount(
 - `runs/decisions/2026-11-08-multipass-runtime-fields.md` — 同一形狀的前一份工作（共用 formatter + 降級 + 400 fallback）
 - `packages/shared/logic/spendTier.ts::formatTierAmount` — 本次直接沿用的 formatter
 - `DEV/11-2026/1108-multipass-runtime-fields.md` — 前一份 DEV LOG
+
+---
+
+## 勘誤（2026-11-10）
+
+> 本節由 `DEV/11-2026/1110-pass-balance-metric-split.md` 追加。**上方原文保留不改寫**。
+
+### 錯誤前提：「Wallet 右上角的儲值條」不存在
+
+「已做變更 § 1」的程式碼註解寫著：
+
+```ts
+// `storedValue` stays the RAW NUMBER — Passcreator V3 types it float
+// and formats the stored-value strip itself.
+result.storedValue = value;
+```
+
+**「formats the stored-value strip itself」描述的是一個不存在的 UI surface。** 2026-11-10 的全 repo 搜尋查證：
+
+| 位置 | 查證結果 |
+|---|---|
+| `apps/frontend/**` | 唯一的 `storedValue` 是 `useStorage.ts` 的 localStorage state，與 Passcreator 無關 |
+| `apps/backend/src/**` | 只有三處**寫入 / 轉送**，沒有任何**讀者** |
+| `packages/shared/**` | 只有 formatter 的寫入端 |
+| `fixtures/passcreator/v3/v3-list.json` | 每筆 pass 都帶 `storedValue` —— 這是**上游資料形狀**，不代表 SAOME 模板有綁定它 |
+
+SAOME **沒有儲值條這個 surface**。`storedValue` 從未被任何 UI 讀取。
+
+### 2026-11-10 的處置
+
+`storedValue` 已**完整移除**（型別 / create payload / update payload / read-back 比對，三層全砍）。移除不產生任何使用者可見的行為變更，因為原本就沒有東西顯示它。
+
+### 同時被修正的語意錯配
+
+「已知限制 2」提到的既存語意問題（`balance` 槽位讀計數型 metric）已在 2026-11-10 一併解決：header 槽位改讀四個**專屬貨幣 metric**（`stampBalance` / `rewardBalance` / `multipassBalance` / `cashbackBalance`），計數 metric（`stampCount` / `pointsBalance` / `spendAccumulated`）繼續服務卡面欄位。
+
+詳見 `runs/decisions/2026-11-10-pass-balance-metric-split.md` 與 `DEV/11-2026/1110-pass-balance-metric-split.md`。

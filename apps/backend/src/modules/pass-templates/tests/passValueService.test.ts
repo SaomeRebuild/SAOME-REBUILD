@@ -141,6 +141,10 @@ describe('applyPassEvent — DB transaction boundary', () => {
         spendAccumulated: 0,
         visitCount: 0,
         stampCount: 0,
+        stampBalance: 0,
+        rewardBalance: 0,
+        multipassBalance: 0,
+        cashbackBalance: 0,
       },
       expiryDate: null,
     });
@@ -319,12 +323,12 @@ describe('syncValuesToPasscreator', () => {
     });
 
     // 2026-10-27: the visit counter is a "number + unit" pack, so it
-    // is a STRING (`0 次`), not a bare number.
-    // 2026-11-08: the balance slot is a currency amount WITH its unit
-    // (`0元`), so it is a STRING too. `storedValue` stays a NUMBER —
-    // Passcreator V3 types it float and formats it itself.
+    // is a STRING, not a bare number.
+    // 2026-11-08: the balance slot is a currency amount WITH its unit,
+    // so it is a STRING too.
+    // 2026-11-10: the pass-level `storedValue` is gone from the
+    // contract — only the header slot carries the balance.
     expect(patchSpy).toHaveBeenCalledWith(ENV, IDENTIFIER, {
-      storedValue: 0,
       properties: { balance: '0元', visitCount: '0 次' },
     });
     expect(result.verified).toBe(true);

@@ -428,7 +428,7 @@ describe('registerService — runtime value initialization', () => {
       expect.objectContaining({
         // 2026-11-08: the balance slot carries the currency amount WITH
         // its unit, so it is a formatted string (`0元`), not a bare
-        // number. `storedValue` stays numeric.
+        // number.
         properties: expect.objectContaining({ balance: '0元' }),
       }),
     );
@@ -634,7 +634,7 @@ describe('registerService — runtime value initialization', () => {
       }),
     );
     // A gift card's points are NOT a currency balance — the payload
-    // must not carry `balance` or `storedValue`.
+    // must not carry a `balance` slot.
     const call = issueSpy.mock.calls[0];
     const values = call?.[3] as { properties: Record<string, unknown> };
     expect(values.properties).not.toHaveProperty('balance');

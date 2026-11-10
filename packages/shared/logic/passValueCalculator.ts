@@ -310,6 +310,17 @@ export function reducePassValues(events: readonly PassEvent[]): PassValuesSnapsh
         // A `registered` event SETS the opening state (it is the
         // first event of the ledger). Later deltas layer on top.
         //
+        // The opening metrics are MERGED over the empty baseline, not
+        // assigned wholesale. The merge matters for the four balance
+        // metrics introduced by the 2026-11-10 split: a `registered`
+        // event written before that split carries only the six legacy
+        // keys. Assigning it directly would leave the four balance
+        // keys ABSENT from the snapshot, and a later `metric_delta`
+        // against one of them would compute `undefined + delta` ->
+        // NaN. Merging over `emptyPassValuesMetrics()` makes the
+        // missing keys 0, which is exactly what the schema's
+        // `.default(0)` means for the same event.
+        //
         // The "at most one `registered` event per holder" invariant is
         // enforced by the DATABASE (migration 029's partial unique
         // index) and translated by the backend registration service
@@ -317,7 +328,7 @@ export function reducePassValues(events: readonly PassEvent[]): PassValuesSnapsh
         // a second opening event would reset the metrics, but the DB
         // makes that state unreachable, and the backend already owns
         // the user-facing handling.
-        metrics = { ...event.payload.metrics };
+        metrics = { ...emptyPassValuesMetrics(), ...event.payload.metrics };
         expiryDate = event.payload.expiryDate;
         break;
       }
