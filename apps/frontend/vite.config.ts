@@ -127,7 +127,7 @@ export default defineConfig({
         // Cookies will be set as same-origin by the browser, sidestepping the
         // `SameSite=Lax` cross-site rejection. Production frontend deploys
         // don't use this proxy and hit the backend directly.
-        target: 'http://127.0.0.1:8787',
+        target: 'http://127.0.0.1:8789',
         changeOrigin: true,
       },
     },

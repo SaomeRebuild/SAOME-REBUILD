@@ -1,12 +1,12 @@
 # scripts/dev-restart.ps1 — 6-phase orchestrator for SAOME dev servers.
 #
 # Phases:
-#   [1/6] Recon         — port 8787 / 5173 listeners, process parents, wrangler auth
+#   [1/6] Recon         — port 8789 / 5173 listeners, process parents, wrangler auth
 #   [2/6] Surgical kill — port-bound PIDs, walk parents via WMI, kill orphans
 #   [3/6] Tmp cleanup   — apps/backend/.wrangler/tmp/dev-* dirs (PID-dead + mtime > 24h only)
-#   [4/6] Start backend — npx wrangler dev --port 8787 --remote
+#   [4/6] Start backend — npx wrangler dev --port 8789 --remote
 #   [5/6] Start frontend — vite (port 5173)
-#   [6/6] Health check  — Invoke-WebRequest 8787 + 5173, retry up to 30s
+#   [6/6] Health check  — Invoke-WebRequest 8789 + 5173, retry up to 30s
 #
 # Flags:
 #   -Force         Skip confirmation prompts in Phase 2 kill
@@ -52,7 +52,7 @@ if ($HealthOnly -and $Status) {
 $ReadOnlyMode = $HealthOnly -or $Status
 
 # ---------- Constants ----------
-$BackendPort = 8787
+$BackendPort = 8789
 $FrontendPort = 5173
 $RepoRoot = (Resolve-Path "$PSScriptRoot\..").Path
 $LogsDir = Join-Path $RepoRoot 'logs'

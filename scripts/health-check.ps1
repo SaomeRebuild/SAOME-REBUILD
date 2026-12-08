@@ -6,13 +6,13 @@ Write-Host "=== SAOME Server Health Check ===" -ForegroundColor Cyan
 
 # Check ports
 Write-Host "`n[1] Checking ports..." -ForegroundColor Yellow
-$backendPort = Get-NetTCPConnection -LocalPort 8787 -State Listen -ErrorAction SilentlyContinue
+$backendPort = Get-NetTCPConnection -LocalPort 8789 -State Listen -ErrorAction SilentlyContinue
 $frontendPort = Get-NetTCPConnection -LocalPort 5173 -State Listen -ErrorAction SilentlyContinue
 
 if ($backendPort) {
-    Write-Host "  Backend (8787): LISTENING on PID $($backendPort.OwningProcess)" -ForegroundColor Green
+    Write-Host "  Backend (8789): LISTENING on PID $($backendPort.OwningProcess)" -ForegroundColor Green
 } else {
-    Write-Host "  Backend (8787): NOT listening" -ForegroundColor Red
+    Write-Host "  Backend (8789): NOT listening" -ForegroundColor Red
 }
 
 if ($frontendPort) {
@@ -27,7 +27,7 @@ $backendOk = $false
 $frontendOk = $false
 
 try {
-    $r = Invoke-WebRequest http://127.0.0.1:8787 -UseBasicParsing -TimeoutSec 3 -ErrorAction SilentlyContinue
+    $r = Invoke-WebRequest http://127.0.0.1:8789 -UseBasicParsing -TimeoutSec 3 -ErrorAction SilentlyContinue
     if ($r.StatusCode -ge 200 -and $r.StatusCode -le 499) {
         Write-Host "  Backend: HTTP $($r.StatusCode) OK" -ForegroundColor Green
         $backendOk = $true

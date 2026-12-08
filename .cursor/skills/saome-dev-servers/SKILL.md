@@ -5,6 +5,10 @@ description: 啟動 SAOME 前後端開發伺服器。當用戶說「開啟」、
 
 # SAOME Dev Servers
 
+## 固定開發連接埠
+
+此專案後端固定使用 `8789`，前端代理與健康檢查須同步使用此連接埠。`8787` 保留給 Cursor MCP OAuth callback；不要用此專案的開發伺服器占用它。
+
 ## 環境架構
 
 ```
@@ -59,8 +63,8 @@ Cloudflare Workers (Backend)
 ### Step 2: Manual Recon（Phase 1 detail）
 
 ```powershell
-# 8787 / 5173 listener
-Get-NetTCPConnection -LocalPort 8787,5173 -State Listen |
+# 8789 / 5173 listener
+Get-NetTCPConnection -LocalPort 8789,5173 -State Listen |
     Select-Object LocalPort, OwningProcess, State
 
 # 對應 process
@@ -98,7 +102,7 @@ $chain | Format-Table -AutoSize
 
 ```powershell
 Start-Process -FilePath "npx.cmd" `
-    -ArgumentList "wrangler","dev","--port","8787","--remote" `
+    -ArgumentList "wrangler","dev","--port","8789","--remote" `
     -WorkingDirectory "$PSScriptRoot\..\apps\backend" `
     -RedirectStandardOutput "$PSScriptRoot\..\logs\backend.log" `
     -RedirectStandardError  "$PSScriptRoot\..\logs\backend.err.log" `
@@ -124,7 +128,7 @@ Start-Process -FilePath "npx.cmd" `
 $backendOk = $false; $frontendOk = $false
 for ($i = 1; $i -le 30; $i++) {
     try {
-        $b = Invoke-WebRequest http://127.0.0.1:8787 -UseBasicParsing -TimeoutSec 2
+        $b = Invoke-WebRequest http://127.0.0.1:8789 -UseBasicParsing -TimeoutSec 2
         $backendOk = ($b.StatusCode -ge 200 -and $b.StatusCode -le 499)
     } catch { $backendOk = $false }
     try {
@@ -138,19 +142,19 @@ for ($i = 1; $i -le 30; $i++) {
 
 ### Step 7: Status Mode
 
-`.\scripts\dev-restart.cmd -Status` 是純讀：跑 Phase 1 Recon、印 listener table、exit 0。適合「不確定現在 8787 / 5173 是誰在聽」的 debug 場景。
+`.\scripts\dev-restart.cmd -Status` 是純讀：跑 Phase 1 Recon、印 listener table、exit 0。適合「不確定現在 8789 / 5173 是誰在聽」的 debug 場景。
 
 ## 常見錯誤排查
 
-### ECONNREFUSED 127.0.0.1:8787
+### ECONNREFUSED 127.0.0.1:8789
 
 **原因：** Frontend 先啟動，Backend 還在 deploy。
 
-**解決：** 正常現象，等待 Backend 出現 `Ready on http://127.0.0.1:8787` 即可。Phase 6 health check 30s retry loop 會自動 catch。
+**解決：** 正常現象，等待 Backend 出現 `Ready on http://127.0.0.1:8789` 即可。Phase 6 health check 30s retry loop 會自動 catch。
 
 ### 多個 node.exe 占用端口
 
-**徵兆：** `netstat -ano | findstr "8787"` 出現多個 PID。
+**徵兆：** `netstat -ano | findstr "8789"` 出現多個 PID。
 
 **原因：** 多個 Vite / wrangler 進程殘留，導致新進程無法綁定端口。
 
@@ -242,13 +246,13 @@ chcp 65001 | Out-Null
 
 ```powershell
 # Phase 1+2 kill
-Get-NetTCPConnection -LocalPort 8787,5173 -State Listen |
+Get-NetTCPConnection -LocalPort 8789,5173 -State Listen |
     ForEach-Object { taskkill /PID $_.OwningProcess /F }
 
 # Phase 4-5 start
-cd apps/backend; npx wrangler dev --port 8787 --remote &
+cd apps/backend; npx wrangler dev --port 8789 --remote &
 cd apps/frontend; npm run dev
 
 # Phase 6 verify
-curl http://127.0.0.1:8787 ; curl http://localhost:5173
+curl http://127.0.0.1:8789 ; curl http://localhost:5173
 ```

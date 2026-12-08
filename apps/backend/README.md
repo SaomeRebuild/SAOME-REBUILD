@@ -20,7 +20,7 @@ SAOME 平台的 Cloudflare Worker 後端,單一 Worker 多模組架構。
 
 ```bash
 npm install
-npm run dev          # http://localhost:8787
+npm run dev          # http://localhost:8789
 
 # Run tests
 npm test
