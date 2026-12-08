@@ -1,21 +1,4 @@
-/**
- * Registration → runtime value wiring — conformance tests.
- *
- * @module modules/pass-templates/tests/register.runtimeValues
- *
- * The registration flow is where a holder's runtime value state is
- * born. These tests pin the contract:
- *
- *   1. A NEW holder gets exactly ONE `registered` event + snapshot,
- *      derived from the shared calculator.
- *   2. An idempotent re-register does NOT append a second event.
- *   3. The FIRST Passcreator issuance carries the initial values, so
- *      the Wallet never shows an empty balance / zero points.
- *   4. The gift card's purchased points are the opening balance; the
- *      purchase amount is NOT recomputed from the template.
- *   5. A Passcreator failure does NOT roll back the ledger — the
- *      event + snapshot stay durable and the holder can retry.
- */
+/** Registration runtime values: opening events, idempotency, issuance, and retry durability. */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Sql } from '@/shared/db/client';
@@ -28,6 +11,8 @@ import { ensureRegistrationRuntimeState } from '../services/passRegistrationServ
 import type { PublicTemplateRow } from '../db/templates';
 import type { PassHolderRow } from '../db/passHolders';
 import { emptyPassValuesMetrics } from '@saome/shared/schemas/passValues';
+import * as templateSync from '../services/passTemplateSync';
+import * as cardsTemplatesDb from '@/modules/cards/db/templates';
 
 const TEMPLATE_ID = '716c4244-6c63-496d-a967-6c87cdac605d';
 
@@ -115,6 +100,21 @@ function makeMockSql() {
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  // Keep barcode recovery deterministic when an issuance fixture has no barcode.
+  vi.spyOn(passcreator, 'getPassByIdentifier').mockRejectedValue(new Error('No barcode fixture'));
+  vi.spyOn(passcreator, 'listPasses').mockRejectedValue(new Error('No barcode fixture'));
+  vi.spyOn(passHoldersDb, 'lockPassHolderRuntimeValues').mockResolvedValue({
+    pass_values_snapshot: null,
+    pass_values_snapshot_updated_at: null,
+  });
+  vi.spyOn(passHoldersDb, 'hasPassEventOrderingInversion').mockResolvedValue(false);
+  vi.spyOn(passEventsDb, 'listUnfoldedPassEvents').mockResolvedValue([]);
+  vi.spyOn(passEventsDb, 'markPassEventsFolded').mockResolvedValue(undefined);
+  vi.spyOn(passEventsDb, 'resetPassEventFoldFlags').mockResolvedValue(undefined);
+  vi.spyOn(passEventsDb, 'findPassHolderOpeningEventId').mockImplementation(async (sql, holderId) => {
+    const rows = await passEventsDb.listCompletePassEvents(sql, holderId);
+    return rows.find(row => row.event_type === 'registered')?.id ?? null;
+  });
   // 2026-10-27 — the registration service writes the resolved
   // discount tier via this DB function. The mock `sql` is not a
   // callable tagged template, so the real implementation cannot run
@@ -177,7 +177,7 @@ describe('ensureRegistrationRuntimeState — DB-level one-registered-per-holder 
       .spyOn(passEventsDb, 'appendPassEvent')
       .mockRejectedValue(uniqueViolationError());
     // The holder's ledger ALREADY holds an opening event.
-    vi.spyOn(passEventsDb, 'listPassEvents').mockResolvedValue([
+    vi.spyOn(passEventsDb, 'listCompletePassEvents').mockResolvedValue([
       EXISTING_REGISTERED_ROW,
     ]);
     const snapshotSpy = vi
@@ -268,7 +268,7 @@ describe('registerService — runtime value initialization', () => {
         },
         inserted: true,
       });
-    vi.spyOn(passEventsDb, 'listPassEvents').mockResolvedValue([
+    vi.spyOn(passEventsDb, 'listCompletePassEvents').mockResolvedValue([
       {
         id: 'event-1',
         pass_holder_id: HOLDER.id,
@@ -337,7 +337,7 @@ describe('registerService — runtime value initialization', () => {
         },
         inserted: false,
       });
-    vi.spyOn(passEventsDb, 'listPassEvents').mockResolvedValue([
+    vi.spyOn(passEventsDb, 'listCompletePassEvents').mockResolvedValue([
       {
         id: 'event-existing',
         pass_holder_id: HOLDER.id,
@@ -391,7 +391,7 @@ describe('registerService — runtime value initialization', () => {
       },
       inserted: true,
     });
-    vi.spyOn(passEventsDb, 'listPassEvents').mockResolvedValue([
+    vi.spyOn(passEventsDb, 'listCompletePassEvents').mockResolvedValue([
       {
         id: 'event-1',
         pass_holder_id: HOLDER.id,
@@ -506,7 +506,7 @@ describe('registerService — runtime value initialization', () => {
         },
         inserted: true,
       });
-      vi.spyOn(passEventsDb, 'listPassEvents').mockResolvedValue([]);
+      vi.spyOn(passEventsDb, 'listCompletePassEvents').mockResolvedValue([]);
       vi.spyOn(
         passHoldersDb,
         'updatePassHolderPassValuesSnapshot',
@@ -551,7 +551,7 @@ describe('registerService — runtime value initialization', () => {
         },
         inserted: true,
       });
-      vi.spyOn(passEventsDb, 'listPassEvents').mockResolvedValue([]);
+      vi.spyOn(passEventsDb, 'listCompletePassEvents').mockResolvedValue([]);
       vi.spyOn(
         passHoldersDb,
         'updatePassHolderPassValuesSnapshot',
@@ -592,7 +592,7 @@ describe('registerService — runtime value initialization', () => {
       },
       inserted: true,
     });
-    vi.spyOn(passEventsDb, 'listPassEvents').mockResolvedValue([
+    vi.spyOn(passEventsDb, 'listCompletePassEvents').mockResolvedValue([
       {
         id: 'event-gift',
         pass_holder_id: HOLDER.id,
@@ -664,7 +664,7 @@ describe('registerService — runtime value initialization', () => {
       },
       inserted: true,
     });
-    vi.spyOn(passEventsDb, 'listPassEvents').mockResolvedValue([
+    vi.spyOn(passEventsDb, 'listCompletePassEvents').mockResolvedValue([
       {
         id: 'event-1',
         pass_holder_id: HOLDER.id,
@@ -770,7 +770,7 @@ describe('registerService — discount card tier + Wallet slots', () => {
       },
       inserted: true,
     });
-    vi.spyOn(passEventsDb, 'listPassEvents').mockResolvedValue([
+    vi.spyOn(passEventsDb, 'listCompletePassEvents').mockResolvedValue([
       {
         id: 'event-discount',
         pass_holder_id: HOLDER.id,
@@ -1057,7 +1057,7 @@ describe('registerService — multipass card Wallet slots', () => {
       },
       inserted: true,
     });
-    vi.spyOn(passEventsDb, 'listPassEvents').mockResolvedValue([
+    vi.spyOn(passEventsDb, 'listCompletePassEvents').mockResolvedValue([
       {
         id: 'event-multipass',
         pass_holder_id: HOLDER.id,
@@ -1256,20 +1256,8 @@ describe('registerService — multipass card Wallet slots', () => {
   });
 });
 
-/**
- * Visit counter registration (2026-10-27).
- *
- * The `visitCount` slot shows a "number + unit" pack (`5 次` /
- * `5 times`), not a bare integer. The unit follows the TEMPLATE's
- * language — the same rule the discount amount slots follow.
- *
- * This suite pins the end-to-end behaviour: the value that reaches
- * Passcreator on the FIRST issuance is already the formatted string,
- * and it follows `templates.settings.language` (not the reader's
- * locale and not a hard-coded zh-TW).
- */
+/** First issuance formats counters using the template language. */
 describe('registerService — visit counter unit display', () => {
-  /** A stamp template that binds the `visitCount` slot. */
   const VISIT_TEMPLATE_ROW: PublicTemplateRow = {
     id: TEMPLATE_ID,
     name: 'Stamp Card',
@@ -1284,7 +1272,6 @@ describe('registerService — visit counter unit display', () => {
     passcreator_template_id: 'pc-tpl-stamp',
   };
 
-  /** Wire up the ledger so the registration reaches the issuance. */
   function stubLedger(visitCount = 0) {
     const snapshot = {
       metrics: { ...emptyPassValuesMetrics(), visitCount },
@@ -1302,7 +1289,7 @@ describe('registerService — visit counter unit display', () => {
       },
       inserted: true,
     });
-    vi.spyOn(passEventsDb, 'listPassEvents').mockResolvedValue([
+    vi.spyOn(passEventsDb, 'listCompletePassEvents').mockResolvedValue([
       {
         id: 'event-visit',
         pass_holder_id: HOLDER.id,
@@ -1352,6 +1339,19 @@ describe('registerService — visit counter unit display', () => {
     };
     return values.properties;
   }
+
+  it('upgrades legacy stamp definitions before initial issuance', async () => {
+    const stampTemplate = {
+      ...VISIT_TEMPLATE_ROW,
+      settings: { ...VISIT_TEMPLATE_ROW.settings, stampGridRows: 2, leftField: 'totalStamps', rightField: 'availableRewards' },
+    };
+    vi.spyOn(cardsTemplatesDb, 'findTemplateById').mockResolvedValue(stampTemplate as never);
+    const compatibility = vi.spyOn(templateSync, 'ensureStampTemplateTextCompatibility').mockResolvedValue(undefined);
+    const properties = await registerAndReadValues(stampTemplate);
+    expect(properties).toMatchObject({ totalStamps: '0/10', availableRewards: '0個' });
+    expect(compatibility).toHaveBeenCalledOnce();
+    expect(compatibility.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(passcreator.issuePass).mock.invocationCallOrder[0]!);
+  });
 
   it('sends the visit counter as a "number + unit" string (zh-TW)', async () => {
     const properties = await registerAndReadValues(VISIT_TEMPLATE_ROW, 0);

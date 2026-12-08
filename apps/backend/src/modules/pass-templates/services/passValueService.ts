@@ -70,15 +70,36 @@ import type { Sql } from '@/shared/db/client';
 import type { HonoEnv } from '@/shared/types/bindings';
 import {
   appendPassEvent,
-  listPassEvents,
+  listCompletePassEvents,
+  listUnfoldedPassEvents,
+  markPassEventsFolded,
+  resetPassEventFoldFlags,
+  findPassHolderOpeningEventId,
   type PassEventRow,
 } from '../db/passEvents';
-import { updatePassHolderPassValuesSnapshot } from '../db/passHolders';
+import {
+  lockPassHolderRuntimeValues,
+  findPassHolderRuntimeTemplate,
+  hasPassEventOrderingInversion,
+  updatePassHolderPassValuesSnapshot,
+} from '../db/passHolders';
 import { updatePassValues } from '@/shared/lib/passcreator';
 import type { PassUpdateResult } from '@/shared/lib/passcreator';
 import { formatPassValues } from '@saome/shared/logic/passFieldFormatter';
-import { reducePassValues } from '@saome/shared/logic/passValueCalculator';
-import type { ResolvedSpendTier } from '@saome/shared/logic/spendTier';
+import { ensureStampTemplateTextCompatibility } from './passTemplateSync';
+import { calculateStampCard } from '../../../../../../packages/shared/logic/stampCard';
+import { PassValueDomainError } from '@saome/shared/logic/passValueErrors';
+import { applyEvent, reducePassValues } from '@saome/shared/logic/passValueCalculator';
+import {
+  normalizeCashbackTiers,
+  normalizeDiscountTiers,
+  resolveSpendTier,
+} from '@saome/shared/logic/spendTier';
+import type {
+  CashbackTierSetting,
+  DiscountTierSetting,
+  ResolvedSpendTier,
+} from '@saome/shared/logic/spendTier';
 import type { MultipassTierConfig } from '@saome/shared/logic/multipassTier';
 import type { Currency } from '@saome/shared/schemas/card';
 import type { PassLanguage } from '@saome/shared/i18n/fieldLabels';
@@ -118,16 +139,8 @@ export interface PassEventSyncTarget {
    */
   currency?: Currency;
   /**
-   * The template's display language. Drives the unit PLACEMENT on the
-   * unit-carrying slots — the visit counter (`5 次` / `5 times`) and
-   * the discount amount slots (`10元` / `NT$ 10`).
-   *
-   * 2026-10-27 — this was MISSING on the event-sync path. The event
-   * PATCH therefore fell back to the formatter's `zh-TW` default, so
-   * an English card's visit counter was written as `5 次` while its
-   * initial issuance said `5 times`. The two requests must carry an
-   * identical shape — that is the whole point of sharing one
-   * formatter — so the caller now supplies the template's language.
+   * The template's display language controls unit placement.
+   * Event updates and initial issuance must use the same language.
    */
   language?: PassLanguage;
   /**
@@ -139,6 +152,22 @@ export interface PassEventSyncTarget {
    * template settings).
    */
   multipassTiers?: readonly MultipassTierConfig[];
+  /** Latest Stamp grid configuration, shared by issuance and sync formatting. */
+  stampGridRows?: number;
+  /**
+   * The template's DISCOUNT tier ladder (`settings.discountTiers`).
+   *
+   * The ladder is passed RAW (not a resolved tier) so the service
+   * can resolve it against the snapshot's spend — the same division
+   * of labour `multipassTiers` uses: the CALLER owns the template
+   * settings, the SERVICE owns the snapshot, so the SERVICE resolves.
+   */
+  discountTiers?: readonly DiscountTierSetting[];
+  /**
+   * The template's CASHBACK tier ladder (`settings.cashbackTiers`).
+   * Passed raw for resolution against the committed snapshot.
+   */
+  cashbackTiers?: readonly CashbackTierSetting[];
 }
 
 /** Input for `applyPassEvent`. */
@@ -194,6 +223,29 @@ function toPassEvent(row: PassEventRow): PassEvent {
   });
 }
 
+/** Fold pending events while the caller holds the holder row lock. */
+async function foldRuntimeValues(
+  sql: Sql,
+  passHolderId: string,
+  locked: Awaited<ReturnType<typeof lockPassHolderRuntimeValues>>,
+): Promise<PassValuesSnapshot> {
+  const cached = passValuesSnapshotSchema.safeParse(locked.pass_values_snapshot);
+  const rebuild = !cached.success || locked.pass_values_snapshot_updated_at === null
+    || await hasPassEventOrderingInversion(sql, passHolderId);
+  if (rebuild) await resetPassEventFoldFlags(sql, passHolderId);
+  const rows = rebuild
+    ? await listCompletePassEvents(sql, passHolderId)
+    : await listUnfoldedPassEvents(sql, passHolderId);
+  const snapshot = passValuesSnapshotSchema.parse(
+    rebuild || !cached.success
+      ? reducePassValues(rows.map(toPassEvent))
+      : rows.reduce((state, row) => applyEvent(state, toPassEvent(row)), cached.data),
+  );
+  await markPassEventsFolded(sql, passHolderId, rows.map((row) => row.id));
+  await updatePassHolderPassValuesSnapshot(sql, passHolderId, snapshot);
+  return snapshot;
+}
+
 /**
  * Apply one runtime-value event to a holder's ledger.
  *
@@ -215,25 +267,40 @@ export async function applyPassEvent(
 
   // 2. Append + replay + snapshot write, all inside ONE transaction.
   const committed = await sql.begin(async (tx) => {
+    const locked = await lockPassHolderRuntimeValues(tx as unknown as Sql, passHolderId);
     const appended = await appendPassEvent(
       tx as unknown as Sql,
       passHolderId,
       validated,
       idempotencyKey ?? null,
     );
-    const rows = await listPassEvents(tx as unknown as Sql, passHolderId);
-    const derived = passValuesSnapshotSchema.parse(
-      reducePassValues(rows.map(toPassEvent)),
-    );
-    await updatePassHolderPassValuesSnapshot(
-      tx as unknown as Sql,
-      passHolderId,
-      derived,
-    );
+    const derived = await foldRuntimeValues(tx as unknown as Sql, passHolderId, locked);
+    const isRedemption = appended.inserted && validated.type === 'metric_delta'
+      && validated.payload.metric === 'stampRewardsRedeemed' && validated.payload.delta > 0;
+    // Read the persisted template under the holder lock; caller settings may be stale.
+    const template = isRedemption || sync?.cardType === 'stamp_card'
+      ? await findPassHolderRuntimeTemplate(tx as unknown as Sql, passHolderId)
+      : undefined;
+    if (isRedemption) {
+      const stamp = template?.card_type === 'stamp_card'
+        ? calculateStampCard(template.settings?.stampGridRows, derived.metrics.stampCount)
+        : null;
+      if (!stamp || derived.metrics.stampRewardsRedeemed > stamp.completedCycles) {
+        throw new PassValueDomainError(
+          'passValue.error.invalidDelta',
+          'Stamp rewards redeemed cannot exceed earned cycles for the latest template capacity.',
+          { metric: 'stampRewardsRedeemed', completedCycles: stamp?.completedCycles ?? null },
+        );
+      }
+    }
     return {
       eventId: appended.row.id,
       duplicate: !appended.inserted,
       snapshot: derived,
+      template,
+      stampGridRows: template === undefined
+        ? sync?.stampGridRows
+        : template?.card_type === 'stamp_card' ? template.settings?.stampGridRows : undefined,
     };
   });
 
@@ -241,15 +308,35 @@ export async function applyPassEvent(
   //    the ledger + snapshot intact (the whole point of the boundary).
   let syncResult: PassUpdateResult | undefined;
   if (sync) {
+    if (committed.template) {
+      await ensureStampTemplateTextCompatibility({
+        sql, env: sync.env, template: committed.template,
+        language: committed.template.settings?.language === 'en' ? 'en' : 'zh-TW',
+        r2PublicUrl: sync.env.R2_PUBLIC_URL ?? 'https://saome-backend.josh1989213.workers.dev',
+      });
+    }
+    // Resolve template tier ladders against the committed snapshot's spend.
+    const discountTier = resolveSpendTier(
+      normalizeDiscountTiers(sync.discountTiers),
+      committed.snapshot.metrics.spendAccumulated,
+    );
+    const cashbackTier = resolveSpendTier(
+      normalizeCashbackTiers(sync.cashbackTiers),
+      committed.snapshot.metrics.spendAccumulated,
+    );
+
     syncResult = await syncValuesToPasscreator({
       env: sync.env,
       passIdentifier: sync.passIdentifier,
       snapshot: committed.snapshot,
       cardType: sync.cardType,
       boundFieldKeys: sync.boundFieldKeys,
+      discountTier,
+      cashbackTier,
       currency: sync.currency,
       language: sync.language,
       multipassTiers: sync.multipassTiers,
+      stampGridRows: committed.stampGridRows,
     });
   }
 
@@ -367,17 +454,10 @@ export async function replayPassRuntimeState(
   passHolderId: string,
 ): Promise<PassRuntimeReplayResult> {
   const replayed = await sql.begin(async (tx) => {
-    const rows = await listPassEvents(tx as unknown as Sql, passHolderId);
-    const snapshot = passValuesSnapshotSchema.parse(
-      reducePassValues(rows.map(toPassEvent)),
-    );
-    await updatePassHolderPassValuesSnapshot(
-      tx as unknown as Sql,
-      passHolderId,
-      snapshot,
-    );
-    const opening = rows.find((row) => row.event_type === 'registered');
-    return { openingId: opening?.id ?? null, snapshot };
+    const locked = await lockPassHolderRuntimeValues(tx as unknown as Sql, passHolderId);
+    const snapshot = await foldRuntimeValues(tx as unknown as Sql, passHolderId, locked);
+    const openingId = await findPassHolderOpeningEventId(tx as unknown as Sql, passHolderId);
+    return { openingId, snapshot };
   });
 
   if (!replayed.openingId) {
@@ -414,6 +494,15 @@ export interface SyncValuesInput {
    * settings + the snapshot).
    */
   discountTier?: ResolvedSpendTier | null;
+  /**
+   * The holder's resolved CASHBACK tier (cashback card only).
+   *
+   * 2026-12-06 — ADDED alongside `discountTier`, for the same
+   * reason: the cashback card's amount slots are tier-derived, so a
+   * PATCH that omitted the tier would format them differently from
+   * the initial issuance.
+   */
+  cashbackTier?: ResolvedSpendTier | null;
   /** The template's currency (drives the unit on amount slots). */
   currency?: Currency;
   /** The template's display language (drives the unit placement). */
@@ -427,6 +516,8 @@ export interface SyncValuesInput {
    * template settings).
    */
   multipassTiers?: readonly MultipassTierConfig[];
+  /** Latest Stamp grid configuration, shared by issuance and sync formatting. */
+  stampGridRows?: number;
 }
 
 /**
@@ -449,18 +540,22 @@ export async function syncValuesToPasscreator(
     cardType,
     boundFieldKeys,
     discountTier,
+    cashbackTier,
     currency,
     language,
     multipassTiers,
+    stampGridRows,
   } = input;
   const values = formatPassValues({
     cardType,
     snapshot,
     boundFieldKeys,
     discountTier,
+    cashbackTier,
     currency,
     language,
     multipassTiers,
+    stampGridRows,
   });
   return await updatePassValues(env, passIdentifier, values);
 }

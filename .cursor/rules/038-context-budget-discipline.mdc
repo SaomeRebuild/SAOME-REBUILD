@@ -178,6 +178,12 @@ await Task({
 
 ---
 
+## 自動化檢查
+
+執行 `npm run check:context`：來源檔案上限為 700 行、註解密度 45%、每 800 行最多 8 個日期標記。`scripts/context-budget-baseline.json` 固定既有版本作為債務上限，禁止以目前工作目錄重新產生較寬鬆的 baseline。`strictFiles` 指定已精簡檔案，直接套用標準門檻。CI 的 `context` 工作使用完整 Git 歷史讀取固定版本。
+
+新增永久守門腳本須同步 `scripts/check-oneoff-scripts.cjs` 白名單，並確認檔案未被忽略；不得只在本機存在。
+
 ## 本專案已知高風險檔案
 
 以下是本 repo 實測行數偏大、且在過往 session 中被反覆讀取過的檔案。**一律走 `Grep -n` + 切片讀**：
@@ -187,24 +193,28 @@ await Task({
 | `apps/frontend/src/components/business/dashboard/CardBuilderEditor/CardBuilderEditor.tsx` | 1,348 | 前端最大檔；autosave 邏輯密集，幾乎每次改 CardBuilder 都要碰 |
 | `packages/shared/schemas/card.ts` | 1,085 | shared schema 契約檔，四層同步檢查必碰 |
 | `node_modules/postgres/types/index.d.ts` | 736 | **型別定義**；2026-10 已被當成 Read 目標讀過一次。postgres.js 的 SQL / Transaction 型別在這裡，幾乎不需要讀全文 |
-| `apps/backend/src/shared/lib/passcreator/v3-pass.ts` | 682 | v3 pass 產生器主邏輯 |
+| `apps/backend/src/shared/lib/passcreator/v3-pass.ts` | 359 | 卡片服務邊界；仍須切片讀 |
+| `apps/backend/src/modules/pass-templates/services/passTemplateMapping.ts` | 377 | 模板映射；歷史註解已移至決策紀錄 |
+| `apps/backend/src/modules/cards/db/templates.ts` | 632 | 資料庫設定契約；仍須切片讀 |
 | `apps/backend/src/modules/pass-templates/tests/register.runtimeValues.test.ts` | 558 | 測試檔，長但通常只需看單一 `it` |
 | `apps/backend/src/modules/pass-templates/services/registerService.ts` | 542 | 註冊服務主流程 |
-| `apps/backend/src/modules/pass-templates/db/passHolders.ts` | 517 | pass holder DB 層 |
-| `packages/shared/logic/passExpiry.ts` | 501 | 到期規則；2026-10 連續被讀過多次（IDE 記錄 501 行）|
+| `apps/backend/src/modules/pass-templates/db/passHolders.ts` | 623 | pass holder DB 層；含快照鎖與排序倒置比較 |
+| `packages/shared/logic/passExpiry.ts` | 413 | 到期規則；歷史敘事已移至決策紀錄，仍須切片讀 |
 | `apps/backend/src/modules/pass-templates/tests/passValueBackfill.test.ts` | 420 | 測試檔，通常只需看單一 `it` |
 | `packages/shared/schemas/passValues.test.ts` | 413 | 測試檔，同上 |
 | `packages/shared/logic/passFieldFormatter.test.ts` | 395 | 測試檔，同上 |
-| `apps/backend/src/modules/pass-templates/services/passValueService.ts` | 383 | runtime value 服務 |
+| `apps/backend/src/modules/pass-templates/services/passValueService.ts` | 478 | runtime value 服務；含增量與全量重算分流 |
 | `apps/backend/src/modules/pass-templates/db/templates.ts` | 367 | template DB 層 |
-| `packages/shared/logic/passFieldFormatter.ts` | 349 | 欄位格式化 |
+| `packages/shared/logic/passFieldFormatter.ts` | 226 | 欄位格式化；已精簡歷史敘事 |
+| `packages/shared/types/passHolder.ts` | 159 | 公開註冊型別契約；已精簡歷史敘事 |
+| `packages/shared/constants/card-fields.ts` | 238 | 卡片欄位常數；已精簡歷史敘事 |
 | `apps/backend/src/modules/pass-templates/tests/passValueService.test.ts` | 325 | 測試檔，同上 |
 | `apps/backend/src/shared/lib/passcreator/v3-pass-update.test.ts` | 315 | 測試檔，同上 |
 | `packages/shared/logic/passExpiry.paidMembership.test.ts` | 218 | 測試檔，同上 |
 | `apps/backend/src/modules/pass-templates/services/passRegistrationService.ts` | 222 | 註冊事件服務 |
 | `packages/shared/constants/headerSlots.ts` | 224 | header slot 常數 |
-| `packages/shared/logic/passValueCalculator.ts` | 210 | runtime value 計算 |
-| `apps/backend/src/modules/pass-templates/db/passEvents.ts` | 205 | pass event DB 層 |
+| `packages/shared/logic/passValueCalculator.ts` | 315 | runtime value 計算；全量與增量共用 applyEvent |
+| `apps/backend/src/modules/pass-templates/db/passEvents.ts` | 407 | pass event DB 層；含封存讀取與 fold 標記 |
 | `packages/shared/logic/passExpiry.test.ts` | 204 | 測試檔，同上 |
 | `apps/backend/src/shared/lib/passcreator/transport.ts` | 134 | pass 傳輸層 |
 | `package-lock.json` | 9,939 | **永遠不要 Read**；用 `npm ls <pkg>` 查 |

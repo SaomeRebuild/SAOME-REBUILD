@@ -53,6 +53,7 @@ const ALLOWED_SCRIPT_FILES = new Set([
   'health-check.ps1',
   // This gate itself is a permanent CI tool, not a one-off.
   'check-oneoff-scripts.cjs',
+  'check-agent-context-budget.cjs',
 ]);
 
 /** Source trees where a probe/scratch file breaks builds or typecheck. */

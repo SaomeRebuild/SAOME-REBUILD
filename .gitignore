@@ -99,6 +99,7 @@ Thumbs.db
 # exception under scripts/.
 scripts/*.cjs
 !scripts/check-oneoff-scripts.cjs
+!scripts/check-agent-context-budget.cjs
 
 # Repo-root scratch scripts and Vite alias probe leftovers
 /*.tmp.mjs

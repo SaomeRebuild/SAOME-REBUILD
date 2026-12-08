@@ -1,0 +1,10 @@
+{
+  "reference": "db86deda971bd3d888170a406bf310dc254353d3",
+  "strictFiles": [
+    "apps/backend/src/modules/pass-templates/services/passTemplateMapping.ts",
+    "apps/backend/src/modules/cards/db/templates.ts",
+    "packages/shared/types/passHolder.ts",
+    "packages/shared/logic/passFieldFormatter.ts",
+    "apps/backend/src/shared/lib/passcreator/v3-pass.ts"
+  ]
+}

@@ -44,6 +44,8 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import type { Sql } from '@/shared/db/client';
 import { setTestSql } from '@/shared/db/client';
 import {
+  lockPassHolderRuntimeValues,
+  hasPassEventOrderingInversion,
   updatePassHolderCurrentTier,
   updatePassHolderIssuance,
   updatePassHolderPassValuesSnapshot,
@@ -351,6 +353,34 @@ describe('updatePassHolderIssuance — partial update conformance (regression �
  *     tier depends on the template's mutable tier ladder, not on the
  *     ledger alone).
  */
+describe('runtime cache locking and ordering', () => {
+  it('locks and reads the cache and freshness marker together', async () => {
+    let query = '';
+    const expected = { pass_values_snapshot: null, pass_values_snapshot_updated_at: null };
+    const sql = ((strings: TemplateStringsArray) => {
+      query = strings.join('?');
+      return Promise.resolve([expected]);
+    }) as unknown as Sql;
+    expect(await lockPassHolderRuntimeValues(sql, HOLDER_ID)).toEqual(expected);
+    expect(query).toMatch(/SELECT\s+pass_values_snapshot,\s+pass_values_snapshot_updated_at/);
+    expect(query).toMatch(/FOR UPDATE/);
+  });
+
+  it('compares the complete folded tuple in PostgreSQL without Date conversion', async () => {
+    let query = '';
+    const sql = ((strings: TemplateStringsArray) => {
+      query = strings.join('?');
+      return Promise.resolve([{ inverted: true }]);
+    }) as unknown as Sql;
+    expect(await hasPassEventOrderingInversion(sql, HOLDER_ID)).toBe(true);
+    expect(query).toContain('public.pass_events_archive');
+    expect(query).toContain('UNION ALL');
+    expect(query).toMatch(/ORDER BY occurred_at DESC, created_at DESC, id DESC/);
+    expect(query).toMatch(/\(pending.occurred_at, pending.created_at, pending.id\)\s*</);
+    expect(query).toMatch(/pending.folded_at IS NULL/);
+  });
+});
+
 describe('updatePassHolderPassValuesSnapshot — spend_amount rides with the snapshot', () => {
   /**
    * A mock Sql that captures the emitted SQL text AND the bound
@@ -397,6 +427,7 @@ describe('updatePassHolderPassValuesSnapshot — spend_amount rides with the sna
     expect(sqlText).toMatch(/UPDATE public\.pass_holders/);
     expect(sqlText).toMatch(/pass_values_snapshot\s*=\s*\$\d+/);
     expect(sqlText).toMatch(/spend_amount\s*=\s*\$\d+/);
+    expect(sqlText).toMatch(/pass_values_snapshot_updated_at\s*=\s*now\(\)/);
 
     // The bound spend amount is the snapshot's own metric.
     const bound = boundValues[0]!;

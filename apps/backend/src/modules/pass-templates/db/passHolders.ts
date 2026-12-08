@@ -34,6 +34,20 @@ import type { Sql } from '@/shared/db/client';
 import type { PassHolderPhoneCountryCodeDto } from '@/shared/contracts/passTemplates';
 import type { Currency } from '@saome/shared/schemas/card';
 import type { PassValuesSnapshot } from '@saome/shared/schemas/passValues';
+import type { TemplatesRow } from '@/modules/cards/db/templates';
+
+/** Read the holder's persisted template while the caller holds its runtime lock. */
+export async function findPassHolderRuntimeTemplate(
+  sql: Sql, passHolderId: string,
+): Promise<TemplatesRow | null> {
+  const [row] = await sql<TemplatesRow[]>`
+    SELECT t.*
+      FROM public.templates t
+      JOIN public.pass_holders h ON h.template_id = t.id
+     WHERE h.id = ${passHolderId}
+  `;
+  return row ?? null;
+}
 
 /**
  * Minimal row shape returned by INSERT ... ON CONFLICT DO NOTHING + RETURNING.
@@ -162,6 +176,7 @@ export interface PassHolderRow {
    * `null` means the holder has not entered the runtime-value flow.
    */
   pass_values_snapshot?: PassValuesSnapshot | null;
+  pass_values_snapshot_updated_at?: Date | string | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -376,6 +391,40 @@ export async function upsertPassHolder(
  * the service layer before this function is called and is written with
  * `sql.json()` so the workerd runtime preserves non-ASCII values.
  */
+export async function lockPassHolderRuntimeValues(
+  sql: Sql,
+  passHolderId: string,
+): Promise<Pick<PassHolderRow, 'pass_values_snapshot' | 'pass_values_snapshot_updated_at'>> {
+  const rows = await sql<Pick<PassHolderRow, 'pass_values_snapshot' | 'pass_values_snapshot_updated_at'>[]>`
+    SELECT pass_values_snapshot, pass_values_snapshot_updated_at
+      FROM public.pass_holders
+     WHERE id = ${passHolderId}
+     FOR UPDATE
+  `;
+  if (!rows[0]) throw new Error(`[lockPassHolderRuntimeValues] holder ${passHolderId} not found`);
+  return rows[0];
+}
+
+export async function hasPassEventOrderingInversion(sql: Sql, holderId: string): Promise<boolean> {
+  const rows = await sql<{ inverted: boolean }[]>`
+    WITH latest AS (
+      SELECT occurred_at, created_at, id FROM (
+        SELECT occurred_at, created_at, id FROM public.pass_events
+         WHERE pass_holder_id = ${holderId} AND folded_at IS NOT NULL
+        UNION ALL
+        SELECT occurred_at, created_at, id FROM public.pass_events_archive
+         WHERE pass_holder_id = ${holderId} AND folded_at IS NOT NULL
+      ) folded ORDER BY occurred_at DESC, created_at DESC, id DESC LIMIT 1
+    )
+    SELECT EXISTS (
+      SELECT 1 FROM public.pass_events pending CROSS JOIN latest
+       WHERE pending.pass_holder_id = ${holderId} AND pending.folded_at IS NULL
+         AND (pending.occurred_at, pending.created_at, pending.id) < (latest.occurred_at, latest.created_at, latest.id)
+    ) AS inverted
+  `;
+  return rows[0]?.inverted ?? false;
+}
+
 export async function updatePassHolderPassValuesSnapshot(
   sql: Sql,
   passHolderId: string,
@@ -393,6 +442,7 @@ export async function updatePassHolderPassValuesSnapshot(
   await sql`
     UPDATE public.pass_holders
        SET pass_values_snapshot = ${sql.json(snapshot as Parameters<typeof sql.json>[0])},
+           pass_values_snapshot_updated_at = now(),
            spend_amount = ${snapshot.metrics.spendAccumulated},
            updated_at = now()
      WHERE id = ${passHolderId}

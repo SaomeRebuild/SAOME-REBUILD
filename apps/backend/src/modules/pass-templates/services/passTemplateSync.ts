@@ -67,6 +67,23 @@ import { mapTemplateToPasscreator } from './passTemplateMapping';
 import type { PassLanguage } from '@saome/shared/i18n/fieldLabels';
 
 /**
+ * Upgrade legacy stamp definitions before sending localized per-pass values.
+ * Callers must await this barrier and propagate failures before issuance or updates.
+ */
+export async function ensureStampTemplateTextCompatibility(
+  args: Parameters<typeof syncTemplateToPasscreator>[0],
+): Promise<void> {
+  if (args.template.card_type !== 'stamp_card' || !args.template.passcreator_template_id) return;
+  const { leftField, rightField } = args.template.settings ?? {};
+  const hasStampField = [leftField, rightField].some((key) =>
+    key === 'stampsRemaining' || key === 'totalStamps' || key === 'availableRewards',
+  );
+  if (!hasStampField) return;
+  // Repeat the idempotent update: no persisted upstream type version exists yet.
+  await syncTemplateToPasscreator(args);
+}
+
+/**
  * Sync a SAOME template to Passcreator — create or update.
  *
  * @param env   - Cloudflare Worker env (read by passcreator.ts via requireEnv).

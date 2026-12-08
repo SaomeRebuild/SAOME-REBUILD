@@ -1,16 +1,4 @@
-/**
- * registerService tests (no DB) — validation + idempotency contract.
- *
- * @module modules/pass-templates/tests/register
- *
- * Covers:
- *   - zod payload validation (happy path / phone format / birthday age)
- *   - 404 when template does not exist
- *   - idempotent re-registration (same email + same template returns existing)
- *   - first-time insertion returns { created: true }
- *
- * All DB calls are mocked via vi.spyOn on db/templates.ts and db/passHolders.ts.
- */
+/** Registration validation, missing templates, idempotency, and first insertion; DB calls mocked. */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Hono } from 'hono';
@@ -27,7 +15,6 @@ import type { HonoEnv } from '@/shared/types/bindings';
 import type { Sql } from '@/shared/db/client';
 import type { PublicTemplateRow } from '../db/templates';
 import type { PassHolderRow } from '../db/passHolders';
-import type { HonoEnv } from '@/shared/types/bindings';
 const TEMPLATE_ID = '716c4244-6c63-496d-a967-6c87cdac605d';
 const TEMPLATE_ROW: PublicTemplateRow = {
   id: TEMPLATE_ID,
@@ -107,7 +94,7 @@ vi.mock('@/shared/db/client', async () => {
 });
 
 // =====================================================================
-// 2026-10-24 — Runtime-value ledger mocks (migration 028).
+// Runtime-value ledger mocks (migration 028).
 //
 // The register flow now writes a `registered` event + a derived
 // snapshot BEFORE it issues the wallet pass, so the ledger's DB layer
@@ -146,7 +133,13 @@ vi.mock('../db/passEvents', () => ({
       return { row, inserted: true };
     },
   ),
-  listPassEvents: vi.fn(async () => ledgerState.events),
+  listCompletePassEvents: vi.fn(async (_sql: unknown, holderId: string) =>
+    ledgerState.events.filter(row => row.pass_holder_id === holderId)),
+  listUnfoldedPassEvents: vi.fn(async () => []),
+  markPassEventsFolded: vi.fn(async () => undefined),
+  resetPassEventFoldFlags: vi.fn(async () => undefined),
+  findPassHolderOpeningEventId: vi.fn(async (_sql: unknown, holderId: string) =>
+    ledgerState.events.find(row => row.pass_holder_id === holderId && row.event_type === 'registered')?.id ?? null),
   findPassEventByIdempotencyKey: vi.fn(async () => null),
   countPassEvents: vi.fn(async () => ledgerState.events.length),
 }));
@@ -161,6 +154,11 @@ vi.mock('../db/passHolders', async (importOriginal) => {
     await importOriginal<typeof import('../db/passHolders')>();
   return {
     ...actual,
+    lockPassHolderRuntimeValues: vi.fn(async () => ({
+      pass_values_snapshot: null,
+      pass_values_snapshot_updated_at: null,
+    })),
+    hasPassEventOrderingInversion: vi.fn(async () => false),
     updatePassHolderPassValuesSnapshot: vi.fn(async () => undefined),
     // 2026-10-27 — the resolved discount tier is written by the
     // registration service (it owns the template settings the tier

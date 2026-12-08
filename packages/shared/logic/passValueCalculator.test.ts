@@ -132,6 +132,7 @@ describe('buildInitialMetrics — gift points vs other metrics', () => {
         spendAccumulated: 0,
         visitCount: 0,
         stampCount: 0,
+        stampRewardsRedeemed: 0,
         stampBalance: 0,
         rewardBalance: 0,
         multipassBalance: 0,

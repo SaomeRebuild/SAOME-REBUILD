@@ -74,6 +74,14 @@ function makeSql() {
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  vi.spyOn(passHoldersDb, 'lockPassHolderRuntimeValues').mockResolvedValue({
+    pass_values_snapshot: null,
+    pass_values_snapshot_updated_at: null,
+  });
+  vi.spyOn(passHoldersDb, 'hasPassEventOrderingInversion').mockResolvedValue(false);
+  vi.spyOn(passEventsDb, 'listUnfoldedPassEvents').mockResolvedValue([]);
+  vi.spyOn(passEventsDb, 'markPassEventsFolded').mockResolvedValue(undefined);
+  vi.spyOn(passEventsDb, 'resetPassEventFoldFlags').mockResolvedValue(undefined);
 });
 
 describe('applyPassEvent — DB transaction boundary', () => {
@@ -110,7 +118,7 @@ describe('applyPassEvent — DB transaction boundary', () => {
       row: makeEventRow(registered),
       inserted: true,
     });
-    const listSpy = vi.spyOn(passEventsDb, 'listPassEvents').mockResolvedValue([
+    const listSpy = vi.spyOn(passEventsDb, 'listCompletePassEvents').mockResolvedValue([
       makeEventRow(registered, 'event-1'),
       makeEventRow(delta, 'event-2'),
     ]);
@@ -132,7 +140,13 @@ describe('applyPassEvent — DB transaction boundary', () => {
       delta,
       'scanner:tx-1',
     );
+    expect(passHoldersDb.lockPassHolderRuntimeValues).toHaveBeenCalledWith(tx, HOLDER_ID);
+    expect(vi.mocked(passHoldersDb.lockPassHolderRuntimeValues).mock.invocationCallOrder[0])
+      .toBeLessThan(appendSpy.mock.invocationCallOrder[0]!);
     expect(listSpy).toHaveBeenCalledWith(tx, HOLDER_ID);
+    expect(passEventsDb.markPassEventsFolded).toHaveBeenCalledWith(
+      tx, HOLDER_ID, ['event-1', 'event-2'],
+    );
     expect(snapshotSpy).toHaveBeenCalledWith(tx, HOLDER_ID, {
       metrics: {
         giftPoints: 400,
@@ -141,6 +155,7 @@ describe('applyPassEvent — DB transaction boundary', () => {
         spendAccumulated: 0,
         visitCount: 0,
         stampCount: 0,
+        stampRewardsRedeemed: 0,
         stampBalance: 0,
         rewardBalance: 0,
         multipassBalance: 0,
@@ -172,10 +187,11 @@ describe('applyPassEvent — DB transaction boundary', () => {
       row: makeEventRow(delta, 'event-existing'),
       inserted: false,
     });
-    vi.spyOn(passEventsDb, 'listPassEvents').mockResolvedValue([
-      makeEventRow(registered, 'event-registered'),
-      makeEventRow(delta, 'event-existing'),
-    ]);
+    vi.mocked(passHoldersDb.lockPassHolderRuntimeValues).mockResolvedValue({
+      pass_values_snapshot: reducePassValues([registered, delta]),
+      pass_values_snapshot_updated_at: new Date('2026-10-24T09:00:00.000Z'),
+    });
+    const replaySpy = vi.spyOn(passEventsDb, 'listCompletePassEvents');
     const snapshotSpy = vi
       .spyOn(passHoldersDb, 'updatePassHolderPassValuesSnapshot')
       .mockResolvedValue(undefined);
@@ -189,6 +205,10 @@ describe('applyPassEvent — DB transaction boundary', () => {
 
     expect(result.duplicate).toBe(true);
     expect(result.snapshot.metrics.pointsBalance).toBe(10);
+    expect(replaySpy).not.toHaveBeenCalled();
+    expect(passEventsDb.markPassEventsFolded).toHaveBeenCalledWith(
+      expect.anything(), HOLDER_ID, [],
+    );
     expect(snapshotSpy).toHaveBeenCalledWith(
       expect.anything(),
       HOLDER_ID,
@@ -213,7 +233,7 @@ describe('applyPassEvent — Passcreator runs after commit', () => {
       row: makeEventRow(registered),
       inserted: true,
     });
-    vi.spyOn(passEventsDb, 'listPassEvents').mockResolvedValue([
+    vi.spyOn(passEventsDb, 'listCompletePassEvents').mockResolvedValue([
       makeEventRow(registered),
     ]);
     vi.spyOn(
@@ -265,7 +285,7 @@ describe('applyPassEvent — Passcreator runs after commit', () => {
       row: makeEventRow(registered),
       inserted: true,
     });
-    vi.spyOn(passEventsDb, 'listPassEvents').mockResolvedValue([
+    vi.spyOn(passEventsDb, 'listCompletePassEvents').mockResolvedValue([
       makeEventRow(registered),
     ]);
     const snapshotSpy = vi

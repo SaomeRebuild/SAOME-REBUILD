@@ -33,6 +33,7 @@ type ScheduledEvent = {
 
 const mockFetch = vi.fn();
 const mockGetDb = vi.fn();
+const mockSweepStampCapacity = vi.fn();
 
 vi.stubGlobal('fetch', mockFetch);
 vi.mock('@/shared/db/client', () => ({
@@ -80,6 +81,13 @@ async function runScheduledHandler(event: ScheduledEvent, env: {
   } catch (err) {
     console.warn(`[scheduled] cron=${cronName} billing-cycle FAILED:`, err instanceof Error ? err.message : String(err));
   }
+
+  try {
+    const sql = await mockGetDb(env.HYPERDRIVE);
+    await mockSweepStampCapacity({ sql, env, templateLimit: 5, holderLimit: 25 });
+  } catch (err) {
+    console.warn(`[scheduled] cron=${cronName} stamp-capacity FAILED:`, err);
+  }
 }
 
 const TEST_ENV = {
@@ -97,6 +105,18 @@ describe('scheduled keep-alive handler logic', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it('runs bounded stamp capacity sweeps on each scheduled tick', async () => {
+    await runScheduledHandler({ cron: '*/5 * * * *' }, TEST_ENV);
+    expect(mockSweepStampCapacity).toHaveBeenCalledWith({
+      sql: expect.anything(), env: TEST_ENV, templateLimit: 5, holderLimit: 25,
+    });
+  });
+
+  it('retains scheduled execution when a stamp sweep fails', async () => {
+    mockSweepStampCapacity.mockRejectedValueOnce(new Error('upstream failure'));
+    await expect(runScheduledHandler({ cron: '*/5 * * * *' }, TEST_ENV)).resolves.toBeUndefined();
   });
 
   it('pings /health for HTTP layer keep-alive', async () => {

@@ -85,6 +85,7 @@ export const PASS_VALUE_METRICS = [
   'visitCount',
   /** Stamp counter (stamp / multipass cards). */
   'stampCount',
+  'stampRewardsRedeemed',
   /**
    * Balance card headers: the remaining monetary value of a stamp
    * card, expressed as a currency amount.
@@ -128,6 +129,7 @@ export const PASS_VALUE_INTEGER_METRICS = [
   'carryoverBalance',
   'visitCount',
   'stampCount',
+  'stampRewardsRedeemed',
 ] as const;
 
 /**
@@ -153,6 +155,7 @@ export const PASS_VALUE_NON_NEGATIVE_METRICS = [
   'spendAccumulated',
   'visitCount',
   'stampCount',
+  'stampRewardsRedeemed',
   'stampBalance',
   'rewardBalance',
   'multipassBalance',
@@ -231,6 +234,7 @@ export const passValuesMetricsSchema = z.object({
   spendAccumulated: passMetricValueSchema('spendAccumulated'),
   visitCount: passMetricValueSchema('visitCount'),
   stampCount: passMetricValueSchema('stampCount'),
+  stampRewardsRedeemed: passMetricValueSchema('stampRewardsRedeemed').default(0),
   /**
    * The four balance-card header metrics are OPTIONAL on the wire and
    * default to `0`.
@@ -354,6 +358,7 @@ export function emptyPassValuesMetrics(): PassValuesMetrics {
     spendAccumulated: 0,
     visitCount: 0,
     stampCount: 0,
+    stampRewardsRedeemed: 0,
     stampBalance: 0,
     rewardBalance: 0,
     multipassBalance: 0,

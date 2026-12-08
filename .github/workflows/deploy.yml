@@ -19,6 +19,7 @@ jobs:
       docs_public: ${{ steps.filter.outputs.docs_public }}
       migrations: ${{ steps.filter.outputs.migrations }}
       oneoff: ${{ steps.filter.outputs.oneoff }}
+      context: ${{ steps.filter.outputs.context }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v2
@@ -38,6 +39,13 @@ jobs:
               - 'docs/public/**'
             migrations:
               - 'supabase/migrations/**'
+            context:
+              - 'apps/backend/src/**'
+              - 'apps/frontend/src/**'
+              - 'packages/shared/**'
+              - 'scripts/**'
+              - 'package.json'
+              - '.github/workflows/deploy.yml'
             oneoff:
               - 'scripts/**'
               - '**/*.cjs'
@@ -127,3 +135,16 @@ jobs:
       # scripts, src/ scratch files, and repo-root probe leftovers out of
       # the repository. Cheap to run, prevents recurring technical debt.
       - run: npm run check:oneoff
+
+  context:
+    needs: changes
+    if: needs.changes.outputs.context == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: npm run check:context

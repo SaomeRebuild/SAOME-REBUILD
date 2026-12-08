@@ -272,38 +272,12 @@ describe('formatPassValues — only BOUND keys are emitted', () => {
 });
 
 /**
- * The stamp-family face fields are NOT direct metric reads.
- *
- * Their labels promise a DERIVED quantity, and the derivation needs
- * inputs this formatter does not have:
- *
- *   - `totalStamps` (總印章數 / Total Stamps) — the card's grid
- *     CAPACITY (rows × stamps-per-row). It is a TEMPLATE constant:
- *     identical for every holder of that template. It is not the
- *     holder's collected count.
- *   - `stampsRemaining` (還差幾個章 / Stamps Remaining) — the count
- *     still needed to reach the reward. That is a function of the
- *     template's reward threshold (Step 6 `stampsPerVisitStamps` /
- *     `stampsPerSpendStamps`) and the accrual mode, not a plain
- *     difference against the grid capacity.
- *   - `availableRewards` (可用獎勵 / Available Rewards) — how many
- *     rewards are redeemable. The legacy plugin tracked this as a
- *     counter SEPARATE from the stamp progress, incremented when a
- *     reward threshold was crossed. Its rule is Scanner-phase
- *     business semantics (see the blocked Scanner plan).
- *   - `multipassCompleted` (累積已滿 / Cumulative Completed) — a
- *     tier-progress quantity, derived from the tier thresholds.
- *
- * Mapping them to the raw `stampCount` would put the COLLECTED count
- * into a slot that promises "how many more are needed" — the holder
- * would read "3 stamps remaining" when they actually have 3 of 10
- * collected. A wrong number on a live Wallet card is worse than an
- * unset slot, so these are deliberately NOT emitted.
- *
- * The header `balance` slot is unaffected: it reads `stampBalance`
- * through `HEADER_BALANCE_METRIC` (a separate, exact mapping).
+ * Stamp fields derive display strings from grid capacity and holder
+ * metrics. Without template rules they stay omitted rather than falling
+ * back to the raw collected stamp count. Multipass progress likewise
+ * needs its own tier ladder. Header balance uses a separate money metric.
  */
-describe('formatPassValues — template-derived stamp fields are NOT emitted', () => {
+describe('formatPassValues — template-derived fields require template rules', () => {
   const TEMPLATE_DERIVED_STAMP_FIELDS = [
     'totalStamps',
     'stampsRemaining',
@@ -335,22 +309,26 @@ describe('formatPassValues — template-derived stamp fields are NOT emitted', (
     },
   );
 
-  it('the exact metric reads ARE still emitted', () => {
-    // Guards against over-correcting: the fields whose label IS
-    // the metric keep working.
-    //
-    // 2026-10-27: `accumulatedSpendDiscount` moved OUT of this map —
-    // the discount card shows a unit-carrying display string for it,
-    // not a bare number. It is emitted by the discount branch of
-    // `formatPassValues` instead (see the discount-card suite below).
-    //
-    // 2026-10-27 (later the same day): `visitCount` moved OUT for the
-    // same reason — the Wallet shows `5 次` / `5 times`. It is emitted
-    // by the visit-counter branch instead.
-    expect(Object.keys(FACE_FIELD_METRIC).sort()).toEqual([
-      'accumulatedSpendCashback',
-      'currentPoints',
-    ]);
+  it('emits capacity-derived stamp strings when grid rows are supplied', () => {
+    const result = formatPassValues({
+      cardType: 'stamp_card',
+      snapshot: snapshot({
+        metrics: { ...emptyPassValuesMetrics(), stampCount: 23, stampRewardsRedeemed: 1 },
+      }),
+      stampGridRows: 2,
+      boundFieldKeys: ['totalStamps', 'stampsRemaining', 'availableRewards'],
+    });
+    expect(result.properties).toEqual({
+      balance: '0元',
+      totalStamps: '3/10',
+      stampsRemaining: '7個',
+      availableRewards: '1個',
+    });
+  });
+
+  it('only currentPoints remains a direct metric read', () => {
+    // Cashback spend now requires a tier and carries a currency unit.
+    expect(Object.keys(FACE_FIELD_METRIC).sort()).toEqual(['currentPoints']);
   });
 });
 
@@ -414,24 +392,26 @@ describe('formatPassValues — value types', () => {
     }
   });
 
-  it('a fractional cashbackBalance stays a number', () => {
+  it('formats fractional cashback balance and spend with currency units', () => {
     const result = formatPassValues({
       cardType: 'cashback_card',
       snapshot: snapshot({
         metrics: {
           ...emptyPassValuesMetrics(),
           cashbackBalance: 199.99,
-          spendAccumulated: 199.99,
+          spendAccumulated: 299.99,
         },
       }),
       boundFieldKeys: ['accumulatedSpendCashback'],
+      cashbackTier: {
+        current: { name: 'Basic', thresholdSpend: 0, percent: 1 },
+        next: null,
+        spendToNext: 0,
+      },
     });
-    // The header balance slot is a currency amount WITH its unit → the
-    // formatted string, read from `cashbackBalance`. The cashback FACE
-    // field stays a raw number (it is a metric, not a unit-carrying
-    // display string) and still reads `spendAccumulated`.
+    // Header and face slots use distinct metrics and both carry units.
     expect(result.properties.balance).toBe('199.99元');
-    expect(result.properties.accumulatedSpendCashback).toBe(199.99);
+    expect(result.properties.accumulatedSpendCashback).toBe('299.99元');
   });
 
   // The balance slot renders a CURRENCY AMOUNT WITH ITS UNIT. These pin
@@ -682,9 +662,8 @@ describe('formatPassValues — discount card face fields', () => {
     expect(result.properties.visitCount).toBe('0 次');
   });
 
-  it('keeps the cashback card\'s accumulatedSpendCashback a NUMBER', () => {
-    // The cashback slot is unchanged by this work — it still shows a
-    // bare spend number, not a unit-carrying string.
+  it('omits cashback spend without a cashback tier, even with a discount tier', () => {
+    // A discount tier cannot supply the cashback template rules.
     const result = formatPassValues({
       cardType: 'cashback_card',
       snapshot: snapshot({ metrics: { ...emptyPassValuesMetrics(), spendAccumulated: 199.99 } }),
@@ -693,7 +672,7 @@ describe('formatPassValues — discount card face fields', () => {
       currency: 'TWD',
       language: 'zh-TW',
     });
-    expect(result.properties.accumulatedSpendCashback).toBe(199.99);
+    expect(result.properties).not.toHaveProperty('accumulatedSpendCashback');
   });
 
   it('uses the tier gap for pointsToNextTierDiscount, not the raw spend', () => {

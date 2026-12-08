@@ -45,6 +45,8 @@ import type {
   DeleteTemplateResponse,
 } from '../schemas/response';
 import { syncTemplateToPasscreator } from '@/modules/pass-templates/services/passTemplateSync';
+import { createStampCapacityRefresh } from './stampCapacityRefresh';
+import { STAMP_CAPACITY_REFRESH_KEY } from '../db/stampCapacityRefresh';
 import type { PassLanguage } from '@saome/shared/i18n/fieldLabels';
 import type { HonoEnv } from '@/shared/types/bindings';
 
@@ -127,7 +129,9 @@ export async function createTemplateService(
     tenantId,
     name: name ?? '未命名卡片',
     cardType: cardType as CreateTemplateInput['cardType'],
-    settings,
+    settings: settings === undefined ? undefined : Object.fromEntries(
+      Object.entries(settings).filter(([key]) => key !== STAMP_CAPACITY_REFRESH_KEY),
+    ),
   };
   const row = await insertTemplate(sql, input);
   return { template: toDto(row) };
@@ -216,13 +220,23 @@ export async function updateTemplateService(
   const input: UpdateTemplateInput = {};
   if (name !== undefined) input.name = name;
   if (cardType !== undefined) input.cardType = cardType as UpdateTemplateInput['cardType'];
-  if (settings !== undefined) input.settings = settings;
+  if (settings !== undefined) {
+    settings = Object.fromEntries(Object.entries(settings).filter(([key]) => key !== STAMP_CAPACITY_REFRESH_KEY));
+    input.settings = settings;
+  }
   if (status !== undefined) input.status = status;
 
   // Capture pre-update imageKey state for the orphan-cleanup diff.
   // `unwrapCardSettings` mirrors the read path so a corrupted row
   // doesn't crash the diff.
   const beforeSettings = unwrapCardSettings(existing.settings);
+  const stampRefresh = createStampCapacityRefresh(
+    { ...existing, settings: beforeSettings as TemplateSettings }, settings, cardType, status,
+  );
+  if (stampRefresh) {
+    // The save commits only a durable marker; the scheduled sweep pushes bounded batches.
+    input.settings = { ...input.settings, [STAMP_CAPACITY_REFRESH_KEY]: stampRefresh };
+  }
 
   // ===== Passcreator push (v4) =====
   // When the user publishes, push the template upstream BEFORE writing

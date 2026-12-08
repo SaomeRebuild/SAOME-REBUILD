@@ -58,7 +58,7 @@ export default {
     // totalStamps.value uses {{rows}} interpolation; PassCardPreviewBody passes stampGridRows in.
     availableRewards: { label: 'Available Rewards', value: '2 times' },
     totalStamps: { label: 'Total Stamps', value: '3 / {{rows}}' },
-    stampsRemaining: { label: 'Stamps Remaining', value: '6 stamps' },
+    stampsRemaining: { label: 'Stamps Remaining', value: '7 stamps' },
     // Reward-only preview fields — only shown in the dropdown for reward_card.
     // (2026-09-10 reward card display-field extension)
     // values are static demo strings, matching the phone/email/visitCount pattern.

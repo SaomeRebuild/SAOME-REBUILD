@@ -1186,7 +1186,7 @@ describe('PassCardPreviewBody — ZAR pollution regression (2026-09-13)', () => 
    *   birthday     `05/11/1999`        → `R05111999` ❌
    *   visitCount   `5 次`              → `R5` ❌
    *   totalStamps  `3/{{rows}}`        → `R3` ❌
-   *   stampsRemain `6個`               → `R6` ❌
+   *   stampsRemain `7個`               → `R7` ❌
    *   pointsToNext `123點`             → `R123` ❌
    *   currentPoints `23點`             → `R23` ❌
    *
@@ -1273,7 +1273,7 @@ describe('PassCardPreviewBody — ZAR pollution regression (2026-09-13)', () => 
     unmount();
   });
 
-  it('ZAR + stampsRemaining field: value renders as raw i18n key, NOT "R6" (regression)', () => {
+  it('ZAR + stampsRemaining field: value renders as raw i18n key, NOT "R7" (regression)', () => {
     useCardBuilderStore.setState({ currency: 'ZAR' });
 
     const { unmount } = render(<PassCardPreviewBody leftField="stampsRemaining" />);

@@ -105,6 +105,25 @@ export interface DiscountTierSetting {
 }
 
 /**
+ * The shape the template settings use for a cashback tier.
+ *
+ * Mirrors `cashbackSettingsSchema.cashbackTiers[]` in
+ * `packages/shared/schemas/card/templateSettings/cashback.ts` — the
+ * persisted column name is `cashbackPercent`, the resolver's is
+ * `percent`.
+ *
+ * The cashback ladder has the SAME SHAPE as the discount ladder; only
+ * the percentage column differs (`cashbackPercent` vs
+ * `discountPercent`). Both normalise onto the same `SpendTierRule`
+ * so ONE resolver (`resolveSpendTier`) serves both card types.
+ */
+export interface CashbackTierSetting {
+  name: string;
+  thresholdSpend: number;
+  cashbackPercent: number;
+}
+
+/**
  * The placeholder rendered when a value cannot be formatted.
  *
  * Matches the fallback in `logic/currency.ts::formatCurrencyOrFallback`.
@@ -244,6 +263,41 @@ export function normalizeDiscountTiers(
       name: tier.name,
       thresholdSpend: tier.thresholdSpend,
       percent: tier.discountPercent,
+    });
+  }
+  return normalized;
+}
+
+/**
+ * Map the template's persisted CASHBACK tier shape onto the
+ * resolver's shape.
+ *
+ * The cashback ladder is structurally identical to the discount
+ * ladder — only the percentage column is named differently
+ * (`cashbackPercent` instead of `discountPercent`). Mapping it onto
+ * the SAME `SpendTierRule` lets one resolver (`resolveSpendTier`) and
+ * one formatter (`formatTierAmount`) serve both card types.
+ *
+ * Rows with a non-finite threshold or percentage are DROPPED, exactly
+ * as `normalizeDiscountTiers` does — a corrupt row must not become a
+ * tier that silently claims the holder reached it.
+ *
+ * @param tiers — the template's `settings.cashbackTiers`, possibly absent.
+ */
+export function normalizeCashbackTiers(
+  tiers: readonly CashbackTierSetting[] | null | undefined,
+): SpendTierRule[] {
+  if (!Array.isArray(tiers)) return [];
+
+  const normalized: SpendTierRule[] = [];
+  for (const tier of tiers) {
+    if (!tier || typeof tier !== 'object') continue;
+    if (!Number.isFinite(tier.thresholdSpend)) continue;
+    if (!Number.isFinite(tier.cashbackPercent)) continue;
+    normalized.push({
+      name: tier.name,
+      thresholdSpend: tier.thresholdSpend,
+      percent: tier.cashbackPercent,
     });
   }
   return normalized;

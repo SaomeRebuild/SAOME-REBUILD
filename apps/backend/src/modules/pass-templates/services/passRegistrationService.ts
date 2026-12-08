@@ -5,18 +5,6 @@
  * @description Turns a freshly registered holder row into the runtime
  * value state that the Pass must carry from its very first render.
  *
- * WHY A SEPARATE SERVICE
- *
- * `registerService` is already responsible for the HTTP-shaped
- * orchestration (find template → upsert holder → issue pass). The
- * runtime-value derivation is a pure business concern with its own
- * contract, so it lives here:
- *
- *   holder row + template settings
- *     → `registered` event (shared calculator)
- *     → event ledger + snapshot (shared event service)
- *     → Passcreator payload (shared formatter)
- *
  * The idempotency key is `registered:<holderId>`, so the event ledger
  * holds AT MOST ONE opening event per holder. Re-registering an
  * existing holder therefore cannot append a second event, and the
@@ -62,6 +50,7 @@ import {
 import { resolveExpiryRuleForCardType } from '@saome/shared/logic/passExpiry';
 import {
   normalizeDiscountTiers,
+  normalizeCashbackTiers,
   resolveSpendTier,
   type ResolvedSpendTier,
 } from '@saome/shared/logic/spendTier';
@@ -129,6 +118,13 @@ export interface RegistrationRuntimeState {
    * tier ladder is empty.
    */
   discountTier: ResolvedSpendTier | null;
+  /**
+   * The holder's resolved CASHBACK tier (cashback card only).
+   *
+   * Null for every other card type, and for a cashback template whose
+   * tier ladder is empty.
+   */
+  cashbackTier: ResolvedSpendTier | null;
 }
 
 /**
@@ -237,13 +233,24 @@ export async function ensureRegistrationRuntimeState(
   // gets their tier columns refreshed to match their current spend.
   const discountTier = resolveDiscountTier(input.cardType, input.settings, applied.snapshot);
 
-  // Persist the resolved tier. A null tier (non-discount card, or a
-  // template with no ladder) CLEARS the columns, so a card type
-  // change never leaves a stale tier behind.
+  // Resolve the holder's cashback tier (cashback card only).
+  //
+  // 2026-12-06 — added alongside the cashback runtime tier logic.
+  // The two resolvers are mutually exclusive by card type, so exactly
+  // one of them can be non-null for a given template.
+  const cashbackTier = resolveCashbackTier(input.cardType, input.settings, applied.snapshot);
+
+  // Persist the resolved tier. A null tier (a card type with no tier
+  // ladder, or a template with an empty ladder) CLEARS the columns,
+  // so a card type change never leaves a stale tier behind.
+  //
+  // The discount tier wins when both are somehow present — impossible
+  // today (the resolvers are gated on distinct card types), but the
+  // precedence keeps the write deterministic.
   await updatePassHolderCurrentTier(
     sql,
     input.passHolderId,
-    discountTier ? discountTier.current : null,
+    discountTier ? discountTier.current : cashbackTier ? cashbackTier.current : null,
   );
 
   const values = formatPassValues({
@@ -251,9 +258,11 @@ export async function ensureRegistrationRuntimeState(
     snapshot: applied.snapshot,
     boundFieldKeys: [input.settings?.leftField, input.settings?.rightField],
     discountTier,
+    cashbackTier,
     currency: input.settings?.currency,
     language: input.settings?.language,
     multipassTiers: resolveMultipassTiers(input.cardType, input.settings),
+    stampGridRows: input.settings?.stampGridRows,
   });
 
   return {
@@ -262,16 +271,15 @@ export async function ensureRegistrationRuntimeState(
     snapshot: applied.snapshot,
     values,
     discountTier,
+    cashbackTier,
   };
 }
 
 /**
  * Resolve the holder's discount tier, or null when there is none.
  *
- * Only the discount card has a tier ladder. The cashback card's
- * `cashbackTiers` has the same shape but a different meaning
- * (cashback % vs discount %), so it is deliberately NOT handled here
- * — it gets its own resolver in a follow-up.
+ * Only the discount card has a discount tier ladder. The cashback
+ * card has its own ladder — see `resolveCashbackTier` below.
  */
 function resolveDiscountTier(
   cardType: CardType | null,
@@ -281,6 +289,34 @@ function resolveDiscountTier(
   if (cardType !== 'discount_card') return null;
 
   const rules = normalizeDiscountTiers(settings?.discountTiers);
+  return resolveSpendTier(rules, snapshot.metrics.spendAccumulated);
+}
+
+/**
+ * Resolve the holder's CASHBACK tier, or null when there is none.
+ *
+ * Structurally identical to `resolveDiscountTier` — the cashback
+ * ladder has the same shape as the discount ladder, only the
+ * percentage column is named differently (`cashbackPercent` instead
+ * of `discountPercent`). `normalizeCashbackTiers` maps it onto the
+ * SAME `SpendTierRule` shape, so the SAME `resolveSpendTier` serves
+ * both card types.
+ *
+ * 2026-12-06 — added when the cashback card's runtime tier logic
+ * was brought in line with the preview. Before this the cashback
+ * card had NO tier resolution: `accumulatedSpendCashback` fell back
+ * to a bare `spendAccumulated` number and `pointsToNextTierCashback`
+ * was not emitted at all, while the preview showed formatted amounts
+ * for both.
+ */
+function resolveCashbackTier(
+  cardType: CardType | null,
+  settings: TemplateSettings | null | undefined,
+  snapshot: PassValuesSnapshot,
+): ResolvedSpendTier | null {
+  if (cardType !== 'cashback_card') return null;
+
+  const rules = normalizeCashbackTiers(settings?.cashbackTiers);
   return resolveSpendTier(rules, snapshot.metrics.spendAccumulated);
 }
 

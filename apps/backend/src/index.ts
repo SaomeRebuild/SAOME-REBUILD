@@ -47,6 +47,7 @@ import { stampImagesModule } from '@/modules/stamp-images';
 import { healthModule } from '@/modules/health';
 import { getDb } from '@/shared/db/client';
 import { sweepR2PendingDeletes } from '@/modules/cards/db/r2Sweep';
+import { sweepStampCapacityRefreshes } from '@/modules/cards/services/stampCapacityRefresh';
 
 /**
  * Composed Hono app — handles all in-Worker requests via the standard
@@ -243,6 +244,15 @@ const worker: ExportedHandler<HonoEnv['Bindings']> = {
         `[scheduled] cron=${cronName} billing-cycle FAILED:`,
         err instanceof Error ? err.message : String(err),
       );
+    }
+
+    // Refresh at most five templates and 25 holders per template each tick.
+    try {
+      const sql = await getDb(env.HYPERDRIVE);
+      const result = await sweepStampCapacityRefreshes({ sql, env, templateLimit: 5, holderLimit: 25 });
+      console.log(`[scheduled] cron=${cronName} stamp-capacity processed=${result.processed} failed=${result.failed}`);
+    } catch (err) {
+      console.warn(`[scheduled] cron=${cronName} stamp-capacity FAILED:`, err);
     }
 
     // Purpose 4: R2 pending-deletes sweep (plan `stay_on_free_plan_—_convert_sync_r2_delete_to_tombstone_+_cron_sweep_f0bcfa50`,

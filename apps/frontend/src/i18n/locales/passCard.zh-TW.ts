@@ -57,7 +57,7 @@ export default {
     // totalStamps 的 value 使用 {{rows}} 內插，由 PassCardPreviewBody 帶入 stampGridRows
     availableRewards: { label: '可用獎勵', value: '2 次' },
     totalStamps: { label: '總印章數', value: '3/{{rows}}' },
-    stampsRemaining: { label: '還差幾個章', value: '6個' },
+    stampsRemaining: { label: '還差幾個章', value: '7個' },
     // 獎勵卡專用欄位預覽 — 僅在 reward_card 時顯示於下拉選單
     // (2026-09-10 reward card display-field extension)
     // value 為靜態 demo，與 phone/email/visitCount 等其他 demo 欄位對齊。

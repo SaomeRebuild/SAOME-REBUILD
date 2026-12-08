@@ -84,7 +84,7 @@ describe('CARD_FIELDS — v12 schema conformance (regression — 2026-10-12)', (
     }
   });
 
-  it('semanticType distribution — most fields are "number" (face slots are mostly counts / amounts)', () => {
+  it('semanticType distribution matches the display-string and numeric slots', () => {
     // This is a soft check — it documents the expected shape. If a
     // future contributor changes many entries to 'text', the ratio
     // would shift, but that's not necessarily wrong. The test is
@@ -93,28 +93,12 @@ describe('CARD_FIELDS — v12 schema conformance (regression — 2026-10-12)', (
     for (const f of CARD_FIELDS) {
       counts[f.semanticType] += 1;
     }
-    // 11 text: phone, email, memberLevel, memberName,
-    //         multipassCompleted, multipassPointsToNextTier,
-    //         multipassRewardContent,
-    //         pointsToNextTierDiscount, discountTierBracket,
-    //         accumulatedSpendDiscount, visitCount
-    //   (the three discount slots were downgraded from 'number' to
-    //    'text' on 2026-10-27 — their runtime values are display
-    //    strings like `10元`, and a `number` slot rejects them.
-    //    visitCount was downgraded the same day for the same reason:
-    //    its value is `5 次` / `5 times`, not a bare integer.
-    //    The three multipass slots were downgraded on 2026-11-07 for
-    //    the same reason: their values are `0次` / `5次集滿` /
-    //    `10元折扣`, produced by `logic/multipassTier.ts`.
-    //    See packages/shared/constants/card-fields.ts for the full
-    //    rationale.)
-    // birthday = 1 date
-    // 9 number (availableRewards, totalStamps, stampsRemaining,
-    //           pointsToNextTier, currentPoints, pointsToNextTierCashback,
-    //           accumulatedSpendCashback,
-    //           couponRemainingCount, couponDiscount)
-    expect(counts.text).toBe(11);
-    expect(counts.number).toBe(9);
+    // Stamp progress, remaining stamps, and rewards now carry display
+    // strings, adding three text slots and removing three number slots.
+    // The remaining numeric slots are pointsToNextTier, currentPoints,
+    // couponRemainingCount, and couponDiscount.
+    expect(counts.text).toBe(16);
+    expect(counts.number).toBe(4);
     expect(counts.date).toBe(1);
   });
 

@@ -270,9 +270,9 @@ export const CARD_FIELDS: readonly CardFieldDefinition[] = [
     semanticType: 'text',
   },
   // ── stamp: only stamp_card (decoupled from multipass 2026-09-20) ────────────
-  { key: 'availableRewards', group: 'stamp', labelKey: 'step3.fieldsSection.fields.availableRewards', semanticType: 'number' },
-  { key: 'totalStamps',      group: 'stamp', labelKey: 'step3.fieldsSection.fields.totalStamps',      semanticType: 'number' },
-  { key: 'stampsRemaining',  group: 'stamp', labelKey: 'step3.fieldsSection.fields.stampsRemaining',  semanticType: 'number' },
+  { key: 'availableRewards', group: 'stamp', labelKey: 'step3.fieldsSection.fields.availableRewards', semanticType: 'text' },
+  { key: 'totalStamps',      group: 'stamp', labelKey: 'step3.fieldsSection.fields.totalStamps',      semanticType: 'text' },
+  { key: 'stampsRemaining',  group: 'stamp', labelKey: 'step3.fieldsSection.fields.stampsRemaining',  semanticType: 'text' },
   // ── reward: only reward_card (2026-09-10) ──────────────────────────────
   // Display-field extension for the Reward Card tier system. Preview values
   // are static demo strings (see passCard.{zh-TW,en}.ts fieldPreview);
@@ -280,13 +280,31 @@ export const CARD_FIELDS: readonly CardFieldDefinition[] = [
   // wired (same deferred path as phone / email / visitCount).
   { key: 'pointsToNextTier', group: 'reward', labelKey: 'step3.fieldsSection.fields.pointsToNextTier', semanticType: 'number' },
   { key: 'currentPoints',    group: 'reward', labelKey: 'step3.fieldsSection.fields.currentPoints',    semanticType: 'number' },
-  // ── cashback: only cashback_card (2026-09-12) ───────────────────────
-  // Display-field extension for the Cashback Card tier system. Preview values
-  // are static demo strings (see passCard.{zh-TW,en}.ts fieldPreview);
-  // real values will be sourced from the member row once PassCreator is
-  // wired (same deferred path as phone / email / visitCount).
-  { key: 'pointsToNextTierCashback',   group: 'cashback', labelKey: 'step3.fieldsSection.fields.pointsToNextTierCashback',   semanticType: 'number' },
-  { key: 'accumulatedSpendCashback',   group: 'cashback', labelKey: 'step3.fieldsSection.fields.accumulatedSpendCashback',   semanticType: 'number' },
+  // ── cashback: only cashback_card (2026-09-12; retyped 2026-12-06) ────
+  // Display-field extension for the Cashback Card tier system.
+  //
+  // 2026-12-06 — both are `semanticType: 'text'`, NOT 'number'.
+  //
+  // WHY: their runtime values are DISPLAY STRINGS, not bare numbers.
+  // The Wallet shows a "number + unit" pack (`3301元` / `NT$ 3301` /
+  // `R3301`) because the unit placement follows the template's
+  // language and a bare number cannot carry a unit. Passcreator
+  // validates a per-pass value against the field type its TEMPLATE
+  // declared, so a `number` slot rejects `"3301元"` and takes the
+  // whole payload down with it — every other field in the same
+  // request stops syncing too.
+  //
+  // This is the SAME failure the discount slots hit on 2026-10-27 and
+  // the multipass slots hit on 2026-11-07, and the same fix — see
+  // the discount and multipass blocks below for the full rationale.
+  //
+  // CONSEQUENCE: a template pushed BEFORE this change still declares
+  // these slots as `number`, and the runtime's string values are
+  // rejected by it until the tenant re-pushes Step 8. Until then the
+  // 400 fallback in `v3-pass.ts` drops the offending keys and syncs
+  // the rest (flagged `degraded`).
+  { key: 'pointsToNextTierCashback',   group: 'cashback', labelKey: 'step3.fieldsSection.fields.pointsToNextTierCashback',   semanticType: 'text' },
+  { key: 'accumulatedSpendCashback',   group: 'cashback', labelKey: 'step3.fieldsSection.fields.accumulatedSpendCashback',   semanticType: 'text' },
   // ── discount: only discount_card (2026-09-18) ────────────────────────
   // Display-field extension for the Discount Card tier system. Preview values
   // for the two amount fields are static demo strings sourced from the
@@ -370,16 +388,8 @@ export const CARD_FIELDS: readonly CardFieldDefinition[] = [
 ];
 
 /**
- * The face fields whose upstream Passcreator field type was CHANGED
- * to `text` on 2026-10-27 (plus the multipass family, 2026-11-07).
- *
- * WHY THIS SET EXISTS
- *
- * These slots were declared `semanticType: 'number'` until
- * 2026-10-27, which made the template push them with
- * `type: 'number'`. Their runtime values are display strings
- * (`10元` / `NT$ 10` / `R10` / `2%` / `5 次` / `5 times`), because
- * the unit placement follows the template's language.
+ * Fields whose display strings may be rejected by legacy numeric templates.
+ * Runtime values carry units localized to the template's language.
  *
  * Passcreator validates a per-pass value against the field type its
  * TEMPLATE declared, so a template pushed BEFORE the change rejects
@@ -395,32 +405,6 @@ export const CARD_FIELDS: readonly CardFieldDefinition[] = [
  *
  * `memberLevel` is NOT in this set: it was already `text`, so a
  * template declaring it as `number` never existed.
- *
- * 2026-10-27 — renamed from `DISCOUNT_TYPE_DOWNGRADED_FIELDS`. The old
- * name said "discount", but `visitCount` is a COMMON field (every card
- * type can bind it), so the name became actively misleading. The
- * current name describes WHAT the set is: the fields whose value is a
- * text payload that a legacy `number` template would reject.
- *
- * 2026-11-07 — the three MULTIPASS slots joined the set:
- * `multipassCompleted` (`0次` / `0x`), `multipassPointsToNextTier`
- * (`2次集滿` / `2x to complete`) and `multipassRewardContent`
- * (`10元折扣` / `NT$10 off`). Their runtime values are display strings
- * produced by `packages/shared/logic/multipassTier.ts` — the same
- * "number + unit" contract the discount slots and the visit counter
- * follow. A legacy template declaring them as `number` would reject
- * the string and take the whole payload down with it.
- *
- * Their `semanticType` was changed from `number` to `text` in the
- * same commit, so newly pushed templates declare the right type.
- * This set covers the templates pushed BEFORE that change.
- *
- * 2026-11-08 — the header `balance` slot joined the set. Its runtime
- * value is now a currency amount WITH its unit (`0元` / `NT$ 0` /
- * `R0`), formatted by `formatTierAmount` — the same "number + unit"
- * contract the discount and multipass slots follow. A legacy template
- * declaring `balance` as `number` would reject the string and take
- * the whole payload down with it.
  *
  * The set spans TWO namespaces: card face fields (`CardFieldKey`) and
  * header slots (`HeaderSlotPasscreatorKey`). The runtime payload
@@ -443,4 +427,10 @@ export const TYPE_DOWNGRADED_TEXT_FIELDS: ReadonlySet<
     'multipassPointsToNextTier',
     'multipassRewardContent',
     'balance',
+    // 2026-12-06 — the cashback family. Same "number + unit" contract
+    // as the discount family above (see the comment above for why a
+    // `number` slot rejects the runtime's string values and takes the
+    // whole payload down with it).
+    'pointsToNextTierCashback',
+    'accumulatedSpendCashback',
   ]);

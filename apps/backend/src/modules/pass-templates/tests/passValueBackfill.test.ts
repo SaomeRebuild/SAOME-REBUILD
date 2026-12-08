@@ -150,6 +150,18 @@ function makeSql() {
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  vi.spyOn(passHoldersDb, 'lockPassHolderRuntimeValues').mockResolvedValue({
+    pass_values_snapshot: null,
+    pass_values_snapshot_updated_at: null,
+  });
+  vi.spyOn(passHoldersDb, 'hasPassEventOrderingInversion').mockResolvedValue(false);
+  vi.spyOn(passEventsDb, 'listUnfoldedPassEvents').mockResolvedValue([]);
+  vi.spyOn(passEventsDb, 'markPassEventsFolded').mockResolvedValue(undefined);
+  vi.spyOn(passEventsDb, 'resetPassEventFoldFlags').mockResolvedValue(undefined);
+  vi.spyOn(passEventsDb, 'findPassHolderOpeningEventId').mockImplementation(async (sql, holderId) => {
+    const rows = await passEventsDb.listCompletePassEvents(sql, holderId);
+    return rows.find(row => row.event_type === 'registered')?.id ?? null;
+  });
   // 2026-10-27 — the backfill path writes the resolved discount tier
   // via this DB function. The mock `sql` is not a callable tagged
   // template, so the real implementation cannot run against it.
@@ -314,7 +326,7 @@ describe('backfillPassRuntimeValues — apply mode', () => {
       .spyOn(passEventsDb, 'appendPassEvent')
       .mockRejectedValue(uniqueViolationError());
     // ...but the holder's ledger ALREADY holds an opening event.
-    vi.spyOn(passEventsDb, 'listPassEvents').mockResolvedValue([
+    vi.spyOn(passEventsDb, 'listCompletePassEvents').mockResolvedValue([
       EXISTING_REGISTERED_ROW,
     ]);
     vi.spyOn(passHoldersDb, 'updatePassHolderPassValuesSnapshot').mockResolvedValue(

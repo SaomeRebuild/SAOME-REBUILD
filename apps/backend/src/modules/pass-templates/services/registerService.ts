@@ -5,17 +5,8 @@
  * @description Three-step register flow:
  *   1. SELECT pass_holders WHERE (template_id, email) — short-circuit if exists.
  *   2. INSERT pass_holders — race-safe via re-fetch on 0-row RETURNING.
- *   3. (2026-10-19) Call Passcreator V3 `/api/v3/pass` to issue the
- *      holder's wallet pass. On success, persist the per-pass runtime
- *      fields. On failure, persist an `issuance_error` i18n key — the
- *      row is still considered registered (200 + retry banner).
- *
- * v2 (2026-09-29): NO status filter on the existence check. See Decision Log.
- *
- * Decision log:
- *   - runs/decisions/2026-09-29-pass-templates-public-endpoint.md
- *   - runs/decisions/2026-10-19-pass-holder-v3-issuance.md
- *   - runs/decisions/2026-10-23-gift-card-paid-registration.md
+ * Issues a wallet pass after registration and persists a retryable issuance
+ * error when the upstream call fails. Existing holders are idempotent.
  */
 
 import type { Sql } from '@/shared/db/client';
@@ -51,6 +42,8 @@ import type { Currency, TemplateSettings } from '@saome/shared/schemas/card';
 import type { PasscreatorPassValues } from '@saome/shared/logic/passFieldFormatter';
 import { membershipDurationTypeFromSnapshot } from '@saome/shared/logic/passExpiry';
 import { ensureRegistrationRuntimeState } from './passRegistrationService';
+import { ensureStampTemplateTextCompatibility } from './passTemplateSync';
+import { findTemplateById } from '@/modules/cards/db/templates';
 
 /**
  * Gift-card purchase fields derived server-side from the template.
@@ -437,6 +430,7 @@ export async function registerService(
     template.passcreator_template_id,
     runtime.values,
     memberLevel,
+    template.card_type === 'stamp_card' ? template.id : undefined,
   );
 
   return {
@@ -448,29 +442,10 @@ export async function registerService(
 }
 
 /**
- * Attempt Passcreator V3 issuance for a fresh / un-issued holder row.
- *
- * Decision log: runs/decisions/2026-10-19-pass-holder-v3-issuance.md
- * § "V3 呼叫時機：B — 註冊成功立即發行".
- *
- * Behavior:
- *   - Row already has `pass_identifier` populated → return the
- *     existing issuance data verbatim (idempotent re-register path).
- *   - Template has no `passcreator_template_id` (never pushed to
- *     Passcreator) → return undefined; the frontend surfaces "Pass
- *     not yet ready, please retry later". We DON'T write an error
- *     key because this is a known-pre-launch state, not a failure.
- *   - V3 call succeeds → write the runtime fields to DB; return
- *     the persisted artifact.
- *   - V3 call throws `BadGatewayError` → write the i18n key to DB
- *     (issuance_error) and return the failure DTO so the frontend
- *     banner can render "重試簽發". We do NOT re-throw — the holder
- *     row is in a valid state, the user just hasn't received the
- *     .pkpass yet.
- *   - V3 call throws any other Error → unexpected. We log via
- *     `console.warn` and treat it as upstream_failed (defensive —
- *     `passcreatorFetch` should always wrap into `BadGatewayError`,
- *     but a future refactor could regress this contract).
+ * Issue only unissued holders; return existing artifacts on retries.
+ * Missing upstream templates remain pending. Upstream failures persist an
+ * issuance error without rolling back the holder's completed registration.
+ * See runs/decisions/2026-10-19-pass-holder-v3-issuance.md.
  */
 async function attemptIssuance(
   sql: Sql,
@@ -479,6 +454,7 @@ async function attemptIssuance(
   passcreatorTemplateId: string | null | undefined,
   values?: PasscreatorPassValues,
   memberLevel?: string,
+  stampTemplateId?: string,
 ): Promise<PassHolderIssuanceDto | undefined> {
   // Short-circuit: already issued. Return whatever runtime fields
   // are present on the row (idempotent re-register path).
@@ -507,6 +483,16 @@ async function attemptIssuance(
   // V3 call — wrapped in try/catch so BadGatewayError doesn't
   // propagate (we want to preserve 200 + `issuanceError`).
   try {
+    if (stampTemplateId && ['stampsRemaining', 'totalStamps', 'availableRewards'].some((key) =>
+      Object.hasOwn(values?.properties ?? {}, key))) {
+      const template = await findTemplateById(sql, stampTemplateId);
+      if (!template) throw new Error('Stamp template unavailable during issuance');
+      await ensureStampTemplateTextCompatibility({
+        sql, env, template,
+        language: template.settings.language === 'en' ? 'en' : 'zh-TW',
+        r2PublicUrl: env.R2_PUBLIC_URL ?? 'https://saome-backend.josh1989213.workers.dev',
+      });
+    }
     const issued = await issuePass(
       env,
       passcreatorTemplateId,
