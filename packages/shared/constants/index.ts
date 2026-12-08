@@ -28,3 +28,4 @@ export * from './gift-card';
 export * from './table-card';
 export * from './headerSlots';
 export * from './visitCountPreview';
+export * from './passEventRetention';

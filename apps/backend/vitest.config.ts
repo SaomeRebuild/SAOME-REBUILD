@@ -88,6 +88,14 @@ export default defineWorkersConfig({
       // formatter). Specific entries MUST come BEFORE the generic
       // trailing-slash entries per Rule 016 § vitest alias 順序.
       '@saome/shared/logic/passValueCalculator': path.resolve(__dirname, '../../packages/shared/logic/passValueCalculator.ts'),
+      // 2026-12-08 - Domain error type of the runtime-value fold. Value
+      // import needs an EXPLICIT `.ts` entry for the same reason as
+      // `passValueCalculator` above: the generic trailing-slash alias
+      // only resolves `import type` (erased at compile time).
+      '@saome/shared/logic/passValueErrors': path.resolve(__dirname, '../../packages/shared/logic/passValueErrors.ts'),
+      // 2026-12-08 - Pass event retention window (archival policy).
+      // Same reason as above: value import needs the explicit path.
+      '@saome/shared/constants/passEventRetention': path.resolve(__dirname, '../../packages/shared/constants/passEventRetention.ts'),
       '@saome/shared/logic/passFieldFormatter': path.resolve(__dirname, '../../packages/shared/logic/passFieldFormatter.ts'),
       '@saome/shared/logic/passExpiry': path.resolve(__dirname, '../../packages/shared/logic/passExpiry.ts'),
       // 2026-10-27 - Discount tier resolution + amount formatting.

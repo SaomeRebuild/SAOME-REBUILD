@@ -1,40 +1,7 @@
 /**
- * Pass runtime value calculator — the single derivation for runtime state.
- *
- * @module shared/logic/passValueCalculator
- * @description Turns a stream of immutable facts (`PassEvent[]`) into the
- * holder's current runtime state (`PassValuesSnapshot`).
- *
- * THE CENTRAL INVARIANT
- *
- * `buildInitialValues()` (registration) and `reducePassValues()` (event
- * replay) share ONE derivation. Registration does not compute a
- * snapshot directly — it emits a `registered` event and then runs
- * through the SAME reducer as every later event.
- *
- * Why this matters:
- *
- *   1. "Any snapshot can be reproduced by replaying its events" becomes
- *      true by construction, not by convention. That property is what
- *      makes the backfill of the 46 existing holders safe: each gets
- *      one `registered` event, replayed through the same code, so the
- *      result is identical to what a fresh registration would produce.
- *   2. There is exactly ONE place where "what does a registration
- *      mean" is written down. If registration had its own snapshot
- *      builder, the two would diverge on the first Scanner event.
- *
- * The reducer is PURE: same events in — same snapshot out, regardless
- * of order-of-arrival beyond the explicit sort (see `reducePassValues`).
- *
- * Rule references:
- *   - Rule 023 § Shared Package 邊界 — pure business logic in shared.
- *   - Rule 024 § Mobile Future-Proof — no `Date` objects in the output,
- *     no platform API; the same module runs in React Native.
- *   - Rule 019 § 4.1 — Layer 1 of the four-layer contract sync.
- *
- * @see packages/shared/schemas/passValues.ts — the event / snapshot shapes
- * @see packages/shared/logic/passFieldFormatter.ts — snapshot — Passcreator
- * @see runs/decisions/2026-10-24-pass-runtime-value-model.md § 決定二
+ * Pure runtime-value derivation shared by registration and event replay.
+ * Registration emits an event; full and incremental folds share `applyEvent`.
+ * @see runs/decisions/2026-10-24-pass-runtime-value-model.md
  */
 
 import {
@@ -53,20 +20,7 @@ import {
 } from './passExpiry';
 import { PassValueDomainError } from './passValueErrors';
 
-/**
- * The card types whose runtime state has a meaningful non-zero
- * opening balance at registration.
- *
- * A gift card opens with the points the customer PREPAID — that is
- * the whole product. Every other card type opens at zero: a reward
- * card earns its first point on the first visit, a stamp card gets
- * its first stamp on the first scan, a cashback card accumulates spend
- * from zero.
- *
- * Keeping this table explicit (rather than "give every card type a
- * `points` field") is what makes the gift-points-vs-reward-points
- * separation structural.
- */
+/** Registration inputs; only gift cards receive a prepaid opening balance. */
 export interface InitialValuesInput {
   /** The card type — decides which opening metric applies. */
   cardType: string;
@@ -305,51 +259,57 @@ export function reducePassValues(events: readonly PassEvent[]): PassValuesSnapsh
   let expiryDate: string | null = null;
 
   for (const event of sorted) {
-    switch (event.type) {
-      case 'registered': {
-        // A `registered` event SETS the opening state (it is the
-        // first event of the ledger). Later deltas layer on top.
-        //
-        // The opening metrics are MERGED over the empty baseline, not
-        // assigned wholesale. The merge matters for the four balance
-        // metrics introduced by the 2026-11-10 split: a `registered`
-        // event written before that split carries only the six legacy
-        // keys. Assigning it directly would leave the four balance
-        // keys ABSENT from the snapshot, and a later `metric_delta`
-        // against one of them would compute `undefined + delta` ->
-        // NaN. Merging over `emptyPassValuesMetrics()` makes the
-        // missing keys 0, which is exactly what the schema's
-        // `.default(0)` means for the same event.
-        //
-        // The "at most one `registered` event per holder" invariant is
-        // enforced by the DATABASE (migration 029's partial unique
-        // index) and translated by the backend registration service
-        // into an idempotent replay. The reducer does not re-check it:
-        // a second opening event would reset the metrics, but the DB
-        // makes that state unreachable, and the backend already owns
-        // the user-facing handling.
-        metrics = { ...emptyPassValuesMetrics(), ...event.payload.metrics };
-        expiryDate = event.payload.expiryDate;
-        break;
-      }
-      case 'metric_delta': {
-        const { metric, delta } = event.payload;
-        assertDeltaIsLegalForMetric(metric, delta);
-        const result = metrics[metric] + delta;
-        assertMetricResult(metric, delta, result);
-        metrics = { ...metrics, [metric]: result };
-        break;
-      }
-      default: {
-        // Exhaustiveness guard: an event type added to the schema but
-        // not handled here is a compile error, not a silent no-op.
-        const _exhaustive: never = event as never;
-        void _exhaustive;
-        break;
-      }
-    }
+    const next = applyEvent({ metrics, expiryDate }, event);
+    metrics = next.metrics;
+    expiryDate = next.expiryDate;
   }
 
   return { metrics, expiryDate };
+}
+
+/**
+ * Apply one event without mutating the snapshot; shared by full and incremental folds.
+ * Callers must preserve ledger order, including equal-instant input order.
+ * Backdated events require a full fold: intermediate balance checks are order-sensitive.
+ * Registration replaces state; uniqueness belongs to the database, not this reducer.
+ */
+export function applyEvent(
+  snapshot: PassValuesSnapshot,
+  event: PassEvent,
+): PassValuesSnapshot {
+  switch (event.type) {
+    case 'registered': {
+      // Fill missing legacy metrics with zero before applying later deltas.
+
+      return {
+        metrics: { ...emptyPassValuesMetrics(), ...event.payload.metrics },
+        expiryDate: event.payload.expiryDate,
+      };
+    }
+    case 'metric_delta': {
+      const { metric, delta } = event.payload;
+      assertDeltaIsLegalForMetric(metric, delta);
+      const result = snapshot.metrics[metric] + delta;
+      assertMetricResult(metric, delta, result);
+      return {
+        metrics: { ...snapshot.metrics, [metric]: result },
+        expiryDate: snapshot.expiryDate,
+      };
+    }
+    default: {
+      // Unknown types indicate a caller bypassed schema validation.
+      const _exhaustive: never = event;
+      void _exhaustive;
+      const unhandled = event as { type: string };
+      throw new Error(
+        `[passValueCalculator] unhandled pass event type: ${unhandled.type}`,
+      );
+    }
+  }
+}
+
+/** Full-recompute alias for incremental replay conformance checks. */
+export function foldEvents(events: readonly PassEvent[]): PassValuesSnapshot {
+  return reducePassValues(events);
 }
 
