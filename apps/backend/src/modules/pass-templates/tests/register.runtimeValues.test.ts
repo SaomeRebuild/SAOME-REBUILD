@@ -1384,4 +1384,33 @@ describe('registerService — visit counter unit display', () => {
     );
     expect(properties).not.toHaveProperty('visitCount');
   });
+
+  it('sends the registration profile fields the template binds', async () => {
+    const properties = await registerAndReadValues({
+      ...VISIT_TEMPLATE_ROW,
+      settings: {
+        ...VISIT_TEMPLATE_ROW.settings,
+        leftField: 'memberName',
+        rightField: 'phone',
+      },
+    });
+    expect(properties).toMatchObject({
+      memberName: '王小明',
+      phone: '+886912345678',
+    });
+  });
+
+  it('sends the coupon discount from the template settings', async () => {
+    const properties = await registerAndReadValues({
+      ...VISIT_TEMPLATE_ROW,
+      card_type: 'coupon_card',
+      settings: {
+        ...VISIT_TEMPLATE_ROW.settings,
+        leftField: 'couponDiscount',
+        couponDiscountType: 'amount_off',
+        couponDiscountAmount: 50,
+      },
+    });
+    expect(properties.couponDiscount).toBe('50元折扣');
+  });
 });

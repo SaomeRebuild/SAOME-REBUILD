@@ -653,12 +653,13 @@ describe('formatPassValues — discount card face fields', () => {
     const result = formatPassValues({
       cardType: 'membership_card',
       snapshot: snapshot(),
+      memberLevel: 'Gold',
       boundFieldKeys: ['memberLevel', 'visitCount'],
       discountTier: TIER,
       currency: 'TWD',
       language: 'zh-TW',
     });
-    expect(result.properties).not.toHaveProperty('memberLevel');
+    expect(result.properties.memberLevel).toBe('Gold');
     expect(result.properties.visitCount).toBe('0 次');
   });
 

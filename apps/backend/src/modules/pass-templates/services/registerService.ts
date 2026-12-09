@@ -398,6 +398,17 @@ export async function registerService(
       row.created_at instanceof Date
         ? row.created_at.toISOString()
         : String(row.created_at),
+    // The registration profile is the holder's OWN persisted data, so it
+    // is read from the row (never from the request payload).
+    registrationProfile: {
+      memberName: row.name,
+      phone: `${row.phone_country_code}${row.phone_number}`,
+      email: row.email,
+      birthday: row.birthday,
+    },
+    // Membership cards freeze their tier at registration; the name lives
+    // in the persisted snapshot.
+    memberLevel: membershipTierNameFromSnapshot(row.membership_tier_snapshot),
   });
 
   // 2026-10-27 — the holder's membership tier NAME, for the

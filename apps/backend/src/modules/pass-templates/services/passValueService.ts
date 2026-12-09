@@ -85,7 +85,7 @@ import {
 } from '../db/passHolders';
 import { updatePassValues } from '@/shared/lib/passcreator';
 import type { PassUpdateResult } from '@/shared/lib/passcreator';
-import { formatPassValues } from '@saome/shared/logic/passFieldFormatter';
+import { formatPassValues, type FormatPassValuesInput } from '@saome/shared/logic/passFieldFormatter';
 import { ensureStampTemplateTextCompatibility } from './passTemplateSync';
 import { calculateStampCard } from '../../../../../../packages/shared/logic/stampCard';
 import { PassValueDomainError } from '@saome/shared/logic/passValueErrors';
@@ -168,6 +168,16 @@ export interface PassEventSyncTarget {
    * Passed raw for resolution against the committed snapshot.
    */
   cashbackTiers?: readonly CashbackTierSetting[];
+  /** Reward thresholds (`settings.rewardTiers`) for the reward-card gap. */
+  rewardTiers?: readonly { name: string; threshold: number }[];
+  /** Card-level reward label (`settings.rewardName`) for stamp-card memberLevel. */
+  rewardName?: string;
+  /** Coupon template settings (count/discount) for coupon-card face fields. */
+  coupon?: FormatPassValuesInput['coupon'];
+  /** Current tier name resolved from the configured ladder. */
+  memberLevel?: string | null;
+  /** The holder's registration profile (persisted holder row values). */
+  registrationProfile?: FormatPassValuesInput['registrationProfile'];
 }
 
 /** Input for `applyPassEvent`. */
@@ -337,6 +347,11 @@ export async function applyPassEvent(
       language: sync.language,
       multipassTiers: sync.multipassTiers,
       stampGridRows: committed.stampGridRows,
+      rewardTiers: sync.rewardTiers,
+      rewardName: sync.rewardName,
+      coupon: sync.coupon,
+      memberLevel: sync.memberLevel,
+      registrationProfile: sync.registrationProfile,
     });
   }
 
@@ -518,6 +533,16 @@ export interface SyncValuesInput {
   multipassTiers?: readonly MultipassTierConfig[];
   /** Latest Stamp grid configuration, shared by issuance and sync formatting. */
   stampGridRows?: number;
+  /** Reward thresholds (`settings.rewardTiers`) for the reward-card gap. */
+  rewardTiers?: readonly { name: string; threshold: number }[];
+  /** Card-level reward label (`settings.rewardName`) for stamp-card memberLevel. */
+  rewardName?: string;
+  /** Coupon template settings (count/discount) for coupon-card face fields. */
+  coupon?: FormatPassValuesInput['coupon'];
+  /** Current tier name resolved from the configured ladder. */
+  memberLevel?: string | null;
+  /** The holder's registration profile (persisted holder row values). */
+  registrationProfile?: FormatPassValuesInput['registrationProfile'];
 }
 
 /**
@@ -545,6 +570,11 @@ export async function syncValuesToPasscreator(
     language,
     multipassTiers,
     stampGridRows,
+    rewardTiers,
+    rewardName,
+    coupon,
+    memberLevel,
+    registrationProfile,
   } = input;
   const values = formatPassValues({
     cardType,
@@ -556,6 +586,11 @@ export async function syncValuesToPasscreator(
     language,
     multipassTiers,
     stampGridRows,
+    rewardTiers,
+    rewardName,
+    coupon,
+    memberLevel,
+    registrationProfile,
   });
   return await updatePassValues(env, passIdentifier, values);
 }

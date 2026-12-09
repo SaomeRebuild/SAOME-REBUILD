@@ -8,6 +8,93 @@ const snapshot = {
   expiryDate: null,
 };
 
+describe('reward points to next tier', () => {
+  const rewardTiers = [{ name: 'First', threshold: 100 }, { name: 'Second', threshold: 200 }];
+  it.each([
+    [25, 'zh-TW', '75點'],
+    [100, 'en', '100 pts'],
+    [250, 'zh-TW', '0點'],
+  ] as const)('formats the next threshold gap at %s points in %s', (pointsBalance, language, expected) => {
+    const result = formatPassValues({
+      cardType: 'reward_card', snapshot: { ...snapshot, metrics: { ...snapshot.metrics, pointsBalance } },
+      rewardTiers, boundFieldKeys: ['pointsToNextTier'], language,
+    });
+    expect(result.properties.pointsToNextTier).toBe(expected);
+  });
+});
+
+describe('coupon runtime display', () => {
+  it('formats remaining count and amount discount with matching locale', () => {
+    const result = formatPassValues({
+      cardType: 'coupon_card', snapshot, coupon: { remainingCount: 3, discountType: 'amount_off', discountAmount: 10 },
+      currency: 'TWD', language: 'zh-TW', boundFieldKeys: ['couponRemainingCount', 'couponDiscount'],
+    });
+    expect(result.properties).toMatchObject({ couponRemainingCount: '3張', couponDiscount: '10元折扣' });
+  });
+
+  it('omits the remaining count when no redeemed-count source exists', () => {
+    const result = formatPassValues({
+      cardType: 'coupon_card', snapshot, coupon: { discountType: 'amount_off', discountAmount: 10 },
+      boundFieldKeys: ['couponRemainingCount', 'couponDiscount'],
+    });
+    expect(result.properties).not.toHaveProperty('couponRemainingCount');
+    expect(result.properties.couponDiscount).toBe('10元折扣');
+  });
+
+  it('formats percent discount in English', () => {
+    const result = formatPassValues({
+      cardType: 'coupon_card', snapshot, coupon: { discountType: 'percent_off', discountPercent: 15 },
+      language: 'en', boundFieldKeys: ['couponDiscount'],
+    });
+    expect(result.properties.couponDiscount).toBe('15% off');
+  });
+});
+
+describe('runtime member level display', () => {
+  it('emits the configured multipass tier name', () => {
+    const result = formatPassValues({
+      cardType: 'multipass', snapshot, multipassTiers: [{ name: 'Gold', stampsNeeded: 0, rewardType: 'amount_off', rewardValue: 10 }],
+      boundFieldKeys: ['memberLevel'],
+    });
+    expect(result.properties.memberLevel).toBe('Gold');
+  });
+
+  it('emits the reward name for stamp cards', () => {
+    const result = formatPassValues({ cardType: 'stamp_card', snapshot, stampGridRows: 2, rewardName: 'Free Drink', boundFieldKeys: ['memberLevel'] });
+    expect(result.properties.memberLevel).toBe('Free Drink');
+  });
+});
+
+describe('registration profile display', () => {
+  const registrationProfile = { memberName: 'Wang Xiao Ming', phone: '+886912345678', email: 'a@b.com', birthday: '1990-01-15' };
+
+  it.each(['stamp_card', 'membership_card', 'gift_card'] as const)(
+    'emits the holder profile for %s',
+    (cardType) => {
+      const result = formatPassValues({
+        cardType, snapshot, registrationProfile,
+        boundFieldKeys: ['memberName', 'phone', 'email', 'birthday'],
+      });
+      expect(result.properties).toMatchObject(registrationProfile);
+    },
+  );
+
+  it('does NOT emit the profile when the key is not bound', () => {
+    const result = formatPassValues({ cardType: 'stamp_card', snapshot, registrationProfile, boundFieldKeys: ['phone'] });
+    expect(result.properties).toMatchObject({ phone: '+886912345678' });
+    expect(result.properties).not.toHaveProperty('email');
+  });
+
+  it('omits a profile field with no registered value', () => {
+    const result = formatPassValues({
+      cardType: 'stamp_card', snapshot, registrationProfile: { email: '' },
+      boundFieldKeys: ['email', 'birthday'],
+    });
+    expect(result.properties).not.toHaveProperty('email');
+    expect(result.properties).not.toHaveProperty('birthday');
+  });
+});
+
 describe('stamp card runtime display', () => {
   it.each([
     ['zh-TW', '7個', '1個', '120元'],

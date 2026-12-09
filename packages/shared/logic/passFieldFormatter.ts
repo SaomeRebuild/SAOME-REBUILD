@@ -99,6 +99,7 @@ const DISCOUNT_FACE_FIELDS: ReadonlySet<CardFieldKey> = new Set([
  * are skipped there.
  */
 const MULTIPASS_FACE_FIELDS: ReadonlySet<CardFieldKey> = new Set([
+  'memberLevel',
   'multipassCompleted',
   'multipassPointsToNextTier',
   'multipassRewardContent',
@@ -240,6 +241,35 @@ export interface FormatPassValuesInput {
   multipassTiers?: readonly MultipassTierConfig[];
   /** Stamp capacity is rows times five; missing or invalid rules omit stamp fields. */
   stampGridRows?: number;
+  /** Reward thresholds are compared against the holder's current points. */
+  rewardTiers?: readonly { name: string; threshold: number }[];
+  /** Card-level reward label used by stamp-card memberLevel. */
+  rewardName?: string;
+  /** Coupon template settings for coupon-card face fields. */
+  coupon?: {
+    /**
+     * Coupons still available to the holder. DERIVED by the caller from
+     * the coupon ledger (issued minus redeemed) — never the template's
+     * `couponIssueCount`, which is how many are issued per redemption.
+     */
+    remainingCount?: number;
+    discountType?: 'amount_off' | 'percent_off' | null;
+    discountAmount?: number | null;
+    discountPercent?: number | null;
+  };
+  /** Current tier name resolved from the configured card tier ladder. */
+  memberLevel?: string | null;
+  /**
+   * The holder's registration profile, read from the persisted holder row
+   * at registration. `phone` is the full E.164 string (country code +
+   * digits), exactly as issuance sends it.
+   */
+  registrationProfile?: {
+    memberName?: string | null;
+    phone?: string | null;
+    email?: string | null;
+    birthday?: string | null;
+  };
 }
 
 /** Shared per-pass formatting for initial issuance and later updates. */
@@ -304,6 +334,53 @@ export function formatPassValues(input: FormatPassValuesInput): PasscreatorPassV
       const _exhaustive: never = kind as never;
       void _exhaustive;
       break;
+    }
+  }
+
+  if (cardType === 'coupon_card') {
+    for (const fieldKey of boundFieldKeys ?? []) {
+      if (fieldKey === 'couponRemainingCount' && Number.isFinite(input.coupon?.remainingCount)) {
+        properties[fieldKey] = language === 'en'
+          ? `${input.coupon!.remainingCount} sheets`
+          : `${input.coupon!.remainingCount}張`;
+      }
+      if (fieldKey === 'couponDiscount') {
+        if (input.coupon?.discountType === 'amount_off' && Number.isFinite(input.coupon.discountAmount)) {
+          properties[fieldKey] = currency === 'ZAR'
+            ? `R${input.coupon.discountAmount}折扣`
+            : language === 'en'
+              ? `NT$${input.coupon.discountAmount} off`
+              : `${input.coupon.discountAmount}元折扣`;
+        } else if (input.coupon?.discountType === 'percent_off' && Number.isFinite(input.coupon.discountPercent)) {
+          properties[fieldKey] = language === 'en'
+            ? `${input.coupon.discountPercent}% off`
+            : `${input.coupon.discountPercent}%折扣`;
+        }
+      }
+    }
+  }
+
+  if (cardType === 'reward_card') {
+    for (const fieldKey of boundFieldKeys ?? []) {
+      if (fieldKey === 'memberLevel') properties[fieldKey] = input.rewardTiers?.[0]?.name ?? '';
+    }
+  }
+
+  if (cardType === 'membership_card' && boundFieldKeys?.includes('memberLevel') && input.memberLevel != null) {
+    properties.memberLevel = input.memberLevel;
+  }
+
+  if (cardType === 'gift_card' && boundFieldKeys?.includes('memberLevel') && input.memberLevel != null) {
+    properties.memberLevel = input.memberLevel;
+  }
+
+  if (cardType === 'reward_card' && input.rewardTiers?.length && boundFieldKeys?.includes('pointsToNextTier')) {
+    const thresholds = input.rewardTiers.map(tier => tier.threshold)
+      .filter(threshold => Number.isFinite(threshold) && threshold > 0);
+    if (thresholds.length) {
+      const next = Math.min(...thresholds.filter(threshold => threshold > snapshot.metrics.pointsBalance));
+      const remaining = Number.isFinite(next) ? Math.max(0, next - snapshot.metrics.pointsBalance) : 0;
+      properties.pointsToNextTier = language === 'en' ? `${remaining} pts` : `${remaining}點`;
     }
   }
 
@@ -385,6 +462,9 @@ export function formatPassValues(input: FormatPassValuesInput): PasscreatorPassV
     for (const fieldKey of boundFieldKeys ?? []) {
       if (!fieldKey) continue;
       switch (fieldKey) {
+        case 'memberLevel':
+          properties[fieldKey] = resolved.current?.name ?? '';
+          break;
         case 'multipassCompleted':
           properties[fieldKey] = formatMultipassCompleted(stampCount, language);
           break;
@@ -409,6 +489,9 @@ export function formatPassValues(input: FormatPassValuesInput): PasscreatorPassV
   }
 
   if (cardType === 'stamp_card') {
+    for (const fieldKey of boundFieldKeys ?? []) {
+      if (fieldKey === 'memberLevel') properties[fieldKey] = input.rewardName ?? '';
+    }
     const stamp = calculateStampCard(
       input.stampGridRows,
       snapshot.metrics.stampCount,
@@ -468,6 +551,34 @@ export function formatPassValues(input: FormatPassValuesInput): PasscreatorPassV
     // Not a runtime-valued field → not emitted (see FACE_FIELD_METRIC).
     if (!metric) continue;
     properties[fieldKey] = snapshot.metrics[metric];
+  }
+
+  if ((cardType === 'membership_card' || cardType === 'gift_card') && boundFieldKeys?.includes('memberLevel') && input.memberLevel != null) {
+    properties.memberLevel = input.memberLevel;
+  }
+
+  // The registration profile is the holder's OWN data, identical for every
+  // card type. A field is emitted only when it is bound AND has a value.
+  const profile = input.registrationProfile;
+  if (profile) {
+    for (const fieldKey of boundFieldKeys ?? []) {
+      switch (fieldKey) {
+        case 'memberName':
+          if (profile.memberName) properties[fieldKey] = profile.memberName;
+          break;
+        case 'phone':
+          if (profile.phone) properties[fieldKey] = profile.phone;
+          break;
+        case 'email':
+          if (profile.email) properties[fieldKey] = profile.email;
+          break;
+        case 'birthday':
+          if (profile.birthday) properties[fieldKey] = profile.birthday;
+          break;
+        default:
+          break;
+      }
+    }
   }
 
   // ── Pass-level expiry ──────────────────────────────────────────────────

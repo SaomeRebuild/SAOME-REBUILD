@@ -100,6 +100,22 @@ export interface RegistrationRuntimeStateInput {
    * later.
    */
   registeredAt: string;
+  /**
+   * The holder's registration profile, read from the persisted holder
+   * row. `phone` is the full E.164 string (country code + digits).
+   */
+  registrationProfile?: {
+    memberName?: string | null;
+    phone?: string | null;
+    email?: string | null;
+    birthday?: string | null;
+  };
+  /**
+   * The holder's current tier name. For membership cards it is the
+   * persisted frozen tier snapshot; for multipass it is resolved from
+   * the stamp ladder.
+   */
+  memberLevel?: string | null;
 }
 
 export interface RegistrationRuntimeState {
@@ -263,6 +279,15 @@ export async function ensureRegistrationRuntimeState(
     language: input.settings?.language,
     multipassTiers: resolveMultipassTiers(input.cardType, input.settings),
     stampGridRows: input.settings?.stampGridRows,
+    rewardTiers: input.settings?.rewardTiers,
+    rewardName: input.settings?.rewardName,
+    coupon: {
+      discountType: input.settings?.couponDiscountType,
+      discountAmount: input.settings?.couponDiscountAmount,
+      discountPercent: input.settings?.couponDiscountPercent,
+    },
+    memberLevel: input.memberLevel,
+    registrationProfile: input.registrationProfile,
   });
 
   return {
