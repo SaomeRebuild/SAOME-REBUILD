@@ -13,3 +13,4 @@ export * from './card';
 export * from './stampCard';
 export * from './passHolder';
 export * from './passValues';
+export * from './scanner';

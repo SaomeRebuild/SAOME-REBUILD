@@ -44,6 +44,7 @@ import { passTemplatesModule } from '@/modules/pass-templates';
 // template, not as part of the cards CRUD. Migration 022 added the
 // `template_stamp_card_images` table; see runs/decisions/2026-10-13-stamp-card-image-composition-frontend.md.
 import { stampImagesModule } from '@/modules/stamp-images';
+import { scannerModule } from '@/modules/scanner';
 import { healthModule } from '@/modules/health';
 import { getDb } from '@/shared/db/client';
 import { sweepR2PendingDeletes } from '@/modules/cards/db/r2Sweep';
@@ -90,6 +91,7 @@ app.route('/api/pass-templates', passTemplatesModule);
 // URL convention. See apps/backend/src/modules/stamp-images/routes/uploadStampImage.ts
 // for the path-param contract + tenant ownership check.
 app.route('/api/templates', stampImagesModule);
+app.route('/api/scanner', scannerModule);
 
 // sweepR2PendingDeletes lives in modules/cards/db/r2Sweep.ts (extracted
 // from this file so its unit test can import it without pulling in the

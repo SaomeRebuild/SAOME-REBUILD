@@ -25,3 +25,4 @@ export * from './passValueErrors';
 export * from './spendTier';
 export * from './visitCount';
 export * from './multipassTier';
+export * from './scannerActions';

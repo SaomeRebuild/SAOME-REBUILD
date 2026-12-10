@@ -125,6 +125,8 @@ export default defineWorkersConfig({
       // Rule 016 (vite alias is prefix-matching, first match wins).
       '@saome/shared/logic/multipassTier': path.resolve(__dirname, '../../packages/shared/logic/multipassTier.ts'),
       '@saome/shared/schemas/passValues': path.resolve(__dirname, '../../packages/shared/schemas/passValues.ts'),
+      '@saome/shared/schemas/scanner': path.resolve(__dirname, '../../packages/shared/schemas/scanner.ts'),
+      '@saome/shared/logic/scannerActions': path.resolve(__dirname, '../../packages/shared/logic/scannerActions.ts'),
       '@saome/shared/schemas/': path.resolve(__dirname, '../../packages/shared/schemas/'),
       '@saome/shared/schemas': path.resolve(__dirname, '../../packages/shared/schemas/index.ts'),
       '@saome/shared/types/': path.resolve(__dirname, '../../packages/shared/types/'),

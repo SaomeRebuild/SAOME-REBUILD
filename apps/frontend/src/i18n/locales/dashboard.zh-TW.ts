@@ -9,6 +9,7 @@ export default {
      *  even when the server-side cookie-clear fails. */
     logoutError: '登出通知伺服器失敗，但已在本機清除您的登入狀態。',
     nav: {
+      scanner: '掃描器',
       dashboard: '儀表板',
       members: '會員管理',
     },
@@ -32,6 +33,7 @@ export default {
     settings: '設定',
   },
   tenantToolbar: {
+    scanner: '掃描器',
     charts: '數據分析',
     cardBuilder: '卡片建置器',
     members: '會員管理',

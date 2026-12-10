@@ -23,6 +23,8 @@ const alias = [
   // 2026-10-14). Must come BEFORE generic `@saome/shared/schemas` per
   // Rule 016 § Vite 8.x alias 順序.
   { find: /^@saome\/shared\/schemas\/stampCard$/, replacement: path.resolve(sharedRoot, 'schemas/stampCard.ts') },
+  { find: /^@saome\/shared\/schemas\/scanner$/, replacement: path.resolve(sharedRoot, 'schemas/scanner.ts') },
+  { find: /^@saome\/shared\/logic\/scannerActions$/, replacement: path.resolve(sharedRoot, 'logic/scannerActions.ts') },
   { find: /^@saome\/shared\/schemas$/, replacement: path.resolve(sharedRoot, 'schemas/index.ts') },
   { find: /^@saome\/shared\/logic\/member$/, replacement: path.resolve(sharedRoot, 'logic/member.ts') },
   { find: /^@saome\/shared\/logic\/order$/, replacement: path.resolve(sharedRoot, 'logic/order.ts') },

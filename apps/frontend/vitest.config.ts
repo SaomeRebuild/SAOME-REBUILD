@@ -27,6 +27,8 @@ const aliasArray: { find: string | RegExp; replacement: string }[] = [
   // 2026-10-14). Must come BEFORE generic `@saome/shared/schemas` per
   // Rule 016 § vitest alias 順序.
   { find: '@saome/shared/schemas/stampCard', replacement: resolve(sharedRoot, 'schemas/stampCard.ts') },
+  { find: '@saome/shared/schemas/scanner', replacement: resolve(sharedRoot, 'schemas/scanner.ts') },
+  { find: '@saome/shared/logic/scannerActions', replacement: resolve(sharedRoot, 'logic/scannerActions.ts') },
   // 2026-10-23 — gift-card purchase contract (Layer 1) + math.
   // Specific entries MUST come before the generic ones (Rule 016:
   // vitest alias is prefix-matching, first match wins).

@@ -24,6 +24,7 @@ import MembersPage from '@/pages/app/dashboard/members';
 import EmailPage from '@/pages/app/dashboard/email';
 import BillingPage from '@/pages/app/dashboard/billing';
 import SettingsPage from '@/pages/app/dashboard/settings';
+import ScannerPage from '@/pages/app/dashboard/scanner';
 import { PassHolderRegistrationPage } from '@/pages/pass';
 
 function ScrollToTop() {
@@ -80,7 +81,7 @@ function AppRoutes() {
           actualRole={state.user?.role as Role | undefined}
         >
           <DashboardShell navItems={[
-            { key: 'dashboardHeader.nav.dashboard', href: '/app/dashboard' },
+            { key: 'dashboardHeader.nav.scanner', href: '/app/dashboard/scanner' },
           ]}>
             <AppDashboardPage />
           </DashboardShell>
@@ -88,6 +89,7 @@ function AppRoutes() {
       }>
         {/* Nested routes — render inside AppDashboardPage's <Outlet /> */}
         <Route index element={<ComingSoonView title="Welcome" description="Select a tool from the sidebar to get started." />} />
+        <Route path="scanner" element={<ScannerPage />} />
         <Route path="charts" element={<ChartsPage />} />
         <Route path="card-builder" element={<CardBuilderPage />} />
         <Route path="members" element={<MembersPage />} />

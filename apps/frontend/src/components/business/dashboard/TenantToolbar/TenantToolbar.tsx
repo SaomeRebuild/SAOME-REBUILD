@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { BarChart3, ChevronRight, CreditCard, LayoutTemplate, Mail, Settings, Users, Menu } from 'lucide-react';
+import { BarChart3, ChevronRight, CreditCard, LayoutTemplate, Mail, ScanBarcode, Settings, Users, Menu } from 'lucide-react';
 import { TenantToolbarItem } from './TenantToolbarItem';
 import { createPortal } from 'react-dom';
 import { useCardBuilderStore } from '../CardBuilderEditor/CardBuilderEditor.store';
 import type { TenantToolbarProps } from './TenantToolbar.types';
 
 export const TOOLS = [
+  { id: 'scanner', i18nKey: 'tenantToolbar.scanner', icon: ScanBarcode, href: '/app/dashboard/scanner' },
   { id: 'charts', i18nKey: 'tenantToolbar.charts', icon: BarChart3, href: '/app/dashboard/charts' },
   { id: 'cardBuilder', i18nKey: 'tenantToolbar.cardBuilder', icon: LayoutTemplate, href: '/app/dashboard/card-builder' },
   { id: 'members', i18nKey: 'tenantToolbar.members', icon: Users, href: '/app/dashboard/members' },

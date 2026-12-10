@@ -9,6 +9,7 @@ export default {
      *  even when the server-side cookie-clear fails. */
     logoutError: 'Could not notify the server, but you are signed out locally.',
     nav: {
+      scanner: 'Scanner',
       dashboard: 'Dashboard',
       members: 'Members',
     },
@@ -32,6 +33,7 @@ export default {
     settings: 'Settings',
   },
   tenantToolbar: {
+    scanner: 'Scanner',
     charts: 'Charts',
     cardBuilder: 'Card Builder',
     members: 'Members',

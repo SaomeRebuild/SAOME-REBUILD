@@ -43,6 +43,8 @@ import stampCardZhTW from '../i18n/locales/stampCard.zh-TW';
 import stampCardEn from '../i18n/locales/stampCard.en';
 import commonZhTW from '../i18n/locales/common.zh-TW';
 import commonEn from '../i18n/locales/common.en';
+import scannerZhTW from '../i18n/locales/scanner.zh-TW';
+import scannerEn from '../i18n/locales/scanner.en';
 
 if (!i18n.isInitialized) {
   i18n.use(initReactI18next).init({
@@ -69,6 +71,7 @@ if (!i18n.isInitialized) {
         passHolder: passHolderZhTW,
         stampCard: stampCardZhTW,
         common: commonZhTW,
+        scanner: scannerZhTW,
       },
       en: {
         auth: authEn,
@@ -92,6 +95,7 @@ if (!i18n.isInitialized) {
         passHolder: passHolderEn,
         stampCard: stampCardEn,
         common: commonEn,
+        scanner: scannerEn,
       },
     },
     lng: 'zh-TW',

@@ -47,10 +47,10 @@ describe('TenantToolbar', () => {
     expect(screen.getByRole('button', { name: 'Collapse toolbar' })).toBeInTheDocument();
   });
 
-  it('renders all 6 tool links', () => {
+  it('renders all 7 tool links', () => {
     renderWithRouter();
     const links = screen.getAllByRole('link');
-    expect(links).toHaveLength(6);
+    expect(links).toHaveLength(7);
   });
 
   it('renders tool icons and labels', () => {

@@ -48,6 +48,8 @@ import stampCardEn from './locales/stampCard.en';
 // used by the global `errorHandler` middleware and the Step 8 banner.
 import commonZhTW from './locales/common.zh-TW';
 import commonEn from './locales/common.en';
+import scannerZhTW from './locales/scanner.zh-TW';
+import scannerEn from './locales/scanner.en';
 
 const resources = {
   'zh-TW': {
@@ -72,6 +74,7 @@ const resources = {
     passHolder: passHolderZhTW,
     stampCard: stampCardZhTW,
     common: commonZhTW,
+    scanner: scannerZhTW,
   },
   en: {
     auth: authEn,
@@ -95,6 +98,7 @@ const resources = {
     passHolder: passHolderEn,
     stampCard: stampCardEn,
     common: commonEn,
+    scanner: scannerEn,
   },
 };
 
