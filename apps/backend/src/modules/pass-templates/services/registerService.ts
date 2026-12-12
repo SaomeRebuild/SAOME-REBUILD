@@ -27,7 +27,7 @@ import {
   updatePassHolderIssuance,
   type PassHolderRow,
 } from '../db/passHolders';
-import { issuePass, getPassByIdentifier, listPasses } from '@/shared/lib/passcreator';
+import { issuePass, getPassByIdentifier, listPasses, writeBackPassBarcode } from '@/shared/lib/passcreator';
 import {
   buildGiftCardSnapshot,
   validateGiftCardPurchase,
@@ -581,6 +581,22 @@ async function attemptIssuance(
         // Reflect in the returned DTO so the frontend sees the
         // backfilled value (NOT null).
         issued.barcodeValue = backfilled;
+
+        // 2026-12-13 — the DB value is not the wallet pass. PATCH the
+        // barcode (and its alt text) back onto the issued pass so the
+        // Apple Wallet barcode box actually renders. Best-effort: a
+        // failed write-back must not fail the registration.
+        try {
+          await writeBackPassBarcode(env, issued.identifier, backfilled);
+        } catch (writeBackErr) {
+          // eslint-disable-next-line no-console
+          console.warn(
+            '[registerService] barcode write-back PATCH failed for pass',
+            issued.identifier,
+            ':',
+            writeBackErr instanceof Error ? writeBackErr.message : String(writeBackErr),
+          );
+        }
       }
     }
 

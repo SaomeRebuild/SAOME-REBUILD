@@ -1031,6 +1031,89 @@ describe('registerService', () => {
     expect(result.issuance?.barcodeValue).toBe(REAL_BARCODE);
   });
 
+  it('V3 barcode backfill: PATCHes the barcode back onto the pass itself (regression — 2026-12-13)', async () => {
+    // Persisting the barcode in the SAOME DB is not enough: the wallet
+    // pass keeps rendering the empty message from CREATE until the
+    // barcode is explicitly PATCHed onto the pass.
+    stubTemplateExists({ ...TEMPLATE_ROW, passcreator_template_id: 'pc-tpl-1' });
+    stubUpsert({ ...EXISTING_HOLDER, id: 'holder-writeback', pass_identifier: null }, true);
+
+    const REAL_BARCODE = 'kt9hbqdrna0am0axpd6b1da4b277c0a';
+    vi.spyOn(await import('@/shared/lib/passcreator'), 'issuePass').mockResolvedValue({
+      identifier: 'f2a4aa27-926d-4640-94fa-01e0035e0612',
+      downloadPage: 'https://app.passcreator.com/p/f2a4aa27',
+      iPhoneUri: 'https://app.passcreator.com/f2a4aa27.pkpass',
+      androidUri: 'https://pay.google.com/save/f2a4aa27',
+      barcodeValue: null,
+    });
+    vi.spyOn(await import('@/shared/lib/passcreator'), 'getPassByIdentifier')
+      .mockResolvedValue({
+        identifier: 'f2a4aa27-926d-4640-94fa-01e0035e0612',
+        downloadPage: 'https://app.passcreator.com/p/f2a4aa27',
+        iPhoneUri: 'https://app.passcreator.com/f2a4aa27.pkpass',
+        androidUri: 'https://pay.google.com/save/f2a4aa27',
+        barcodeValue: REAL_BARCODE,
+      });
+    const writeBackSpy = vi
+      .spyOn(await import('@/shared/lib/passcreator'), 'writeBackPassBarcode')
+      .mockResolvedValue(true);
+    vi.spyOn(passHoldersDb, 'updatePassHolderIssuance')
+      .mockResolvedValue(EXISTING_HOLDER);
+
+    await registerService(
+      makeMockSql(),
+      MOCK_ENV as never,
+      TEMPLATE_ID,
+      validPayload as never,
+    );
+
+    expect(writeBackSpy).toHaveBeenCalledTimes(1);
+    expect(writeBackSpy).toHaveBeenCalledWith(
+      MOCK_ENV,
+      'f2a4aa27-926d-4640-94fa-01e0035e0612',
+      REAL_BARCODE,
+    );
+  });
+
+  it('V3 barcode write-back failure does NOT fail the registration', async () => {
+    stubTemplateExists({ ...TEMPLATE_ROW, passcreator_template_id: 'pc-tpl-1' });
+    stubUpsert({ ...EXISTING_HOLDER, id: 'holder-writeback-fail', pass_identifier: null }, true);
+
+    vi.spyOn(await import('@/shared/lib/passcreator'), 'issuePass').mockResolvedValue({
+      identifier: 'wb-fail-uuid',
+      downloadPage: 'https://app.passcreator.com/p/wb',
+      iPhoneUri: 'https://app.passcreator.com/wb.pkpass',
+      androidUri: 'https://pay.google.com/save/wb',
+      barcodeValue: null,
+    });
+    vi.spyOn(await import('@/shared/lib/passcreator'), 'getPassByIdentifier')
+      .mockResolvedValue({
+        identifier: 'wb-fail-uuid',
+        downloadPage: 'https://app.passcreator.com/p/wb',
+        iPhoneUri: 'https://app.passcreator.com/wb.pkpass',
+        androidUri: 'https://pay.google.com/save/wb',
+        barcodeValue: 'WB-BARCODE',
+      });
+    vi.spyOn(await import('@/shared/lib/passcreator'), 'writeBackPassBarcode')
+      .mockRejectedValue(new BadGatewayError({
+        upstream: 'passcreator',
+        kind: 'network',
+        upstreamBody: 'fetch failed: ECONNRESET',
+      }));
+    vi.spyOn(passHoldersDb, 'updatePassHolderIssuance')
+      .mockResolvedValue(EXISTING_HOLDER);
+
+    const result = await registerService(
+      makeMockSql(),
+      MOCK_ENV as never,
+      TEMPLATE_ID,
+      validPayload as never,
+    );
+
+    // Registration succeeded, barcode still surfaced from the DB backfill.
+    expect(result.issuance?.barcodeValue).toBe('WB-BARCODE');
+  });
+
   it('V3 barcode backfill: BOTH paths fail → barcode_value stays null, registration still 200 (best-effort)', async () => {
     // Both backfill paths fail (network outage on both endpoints,
     // OR Passcreator returns empty data, etc.). The service MUST

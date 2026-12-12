@@ -97,6 +97,9 @@ export function makeBody(overrides: Partial<{ name: string }> = {}) {
       format: 'PKBarcodeFormatQR' as const,
       value: '',
       useAutoIdForValue: true,
+      valueDifferentForEachPass: true,
+      useAutoIdForAlternativeText: true,
+      alternativeTextDifferentForEachPass: true,
     },
     images: {},
     fields: {

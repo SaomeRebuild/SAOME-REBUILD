@@ -93,4 +93,5 @@ export {
   getPassByIdentifier,
   listPasses,
   updatePassValues,
+  writeBackPassBarcode,
 } from './passcreator/v3-pass';

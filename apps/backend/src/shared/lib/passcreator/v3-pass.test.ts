@@ -27,6 +27,7 @@ import {
   issuePass,
   getPassByIdentifier,
   listPasses,
+  writeBackPassBarcode,
 } from '../passcreator';
 import { BadGatewayError } from '../saomeError';
 import {
@@ -690,6 +691,58 @@ describe('listPasses — V3 LIST filter fallback (regression — 2026-10-18 barc
     });
     expect(result).toHaveLength(1);
     expect(result[0]?.barcodeValue).toBeNull();
+  });
+});
+
+// ============================================================================
+// 2026-12-13 — Barcode write-back
+//
+// The template auto-id makes Passcreator generate the barcode, but the
+// issued wallet pass only renders it once `barcodeValue` (and its alt
+// text) are explicitly PATCHed onto the pass. The legacy WordPress
+// engine did exactly this after creation; SAOME previously only wrote
+// the value into its own DB.
+// ============================================================================
+
+describe('writeBackPassBarcode — V3 PATCH of the per-pass barcode (2026-12-13)', () => {
+  it('PATCHes barcodeValue + barcodeAlternativeText to /api/v3/pass/{identifier}?async=false', async () => {
+    fetchSpy.mockResolvedValueOnce(
+      makeResponse({
+        status: 200,
+        body: { statusCode: 200, success: true, description: 'Pass has been updated.', errors: [], data: {} },
+      }),
+    );
+
+    const ok = await writeBackPassBarcode(VALID_ENV, BACKFILL_IDENTIFIER, BACKFILL_BARCODE);
+
+    expect(ok).toBe(true);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy.mock.calls[0]?.[0]).toBe(
+      `${VALID_ENV.PASSCREATOR_API_URL}/api/v3/pass/${BACKFILL_IDENTIFIER}?async=false`,
+    );
+    const init = fetchSpy.mock.calls[0]?.[1] as RequestInit;
+    expect(init.method).toBe('PATCH');
+    expect(JSON.parse(init.body as string)).toEqual({
+      data: {
+        barcodeValue: BACKFILL_BARCODE,
+        barcodeAlternativeText: BACKFILL_BARCODE,
+      },
+    });
+  });
+
+  it('does not call the API for an empty barcode', async () => {
+    const ok = await writeBackPassBarcode(VALID_ENV, BACKFILL_IDENTIFIER, '');
+    expect(ok).toBe(false);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('upstream failure → BadGatewayError (third-party error converted at the boundary)', async () => {
+    fetchSpy.mockResolvedValueOnce(
+      makeResponse({ status: 500, body: { statusCode: 500, success: false, errors: ['boom'] } }),
+    );
+    await expect(
+      writeBackPassBarcode(VALID_ENV, BACKFILL_IDENTIFIER, BACKFILL_BARCODE),
+    ).rejects.toBeInstanceOf(BadGatewayError);
   });
 });
 

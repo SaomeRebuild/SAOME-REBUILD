@@ -52,21 +52,30 @@ export interface PasscreatorTemplateBody {
   /**
    * Barcode configuration.
    *
-   * `value` is left empty at template time — the per-pass runtime at
-   * issuance time writes the real value (member-row barcode value).
+   * All four auto-id flags must be sent together: `useAutoIdForValue`
+   * + `valueDifferentForEachPass` make Passcreator generate a UNIQUE
+   * barcode per pass, and `useAutoIdForAlternativeText` +
+   * `alternativeTextDifferentForEachPass` make it generate the
+   * human-readable alt text shown under the barcode. Sending only
+   * `useAutoIdForValue` leaves the rendered `barcode.message` empty on
+   * the issued pass (2026-12-13 blank-barcode incident).
    *
-   * `useAutoIdForValue: true` enables the "Use automatic generated ID"
-   * template option, so when no per-pass value is supplied Passcreator
-   * falls back to its own auto-id. This is the user-requested
-   * "default ON" behavior (2026-10-11, see
-   * `runs/improvements/feedback/20261011-step8-passcreator-push.md`).
+   * The legacy WordPress engine sent the same four flags
+   * (`SAOME-Passcreator-Engine/modules/passcreator-template.php`) and
+   * did NOT send an explicit `value` key at all.
    */
   barcode: {
     format: 'PKBarcodeFormatQR' | 'PKBarcodeFormatPDF417';
-    /** Template-time barcode value placeholder. Empty = supplied at pass-issuance time. */
+    /** Template-time barcode value. Empty = supplied at pass-issuance time. */
     value: string;
-    /** Use automatic generated ID when no per-pass value is supplied. Default `true`. */
+    /** Use automatic generated ID when no per-pass value is supplied. */
     useAutoIdForValue: boolean;
+    /** Give every issued pass its own barcode value. */
+    valueDifferentForEachPass: boolean;
+    /** Auto-generate the human-readable text under the barcode. */
+    useAutoIdForAlternativeText: boolean;
+    /** Give every issued pass its own alternative text. */
+    alternativeTextDifferentForEachPass: boolean;
   };
   /**
    * Image references.
