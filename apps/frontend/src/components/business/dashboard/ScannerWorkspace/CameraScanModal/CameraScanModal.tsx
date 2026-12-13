@@ -19,7 +19,7 @@ export function CameraScanModal({ open, onClose, onSerial }: CameraScanModalProp
     onClose();
   });
   const [facing, setFacing] = useState<'environment' | 'user'>('environment');
-  const [width, setWidth] = useState<number | undefined>(1280);
+  const [width, setWidth] = useState<number | undefined>(1920);
   const [torch, setTorch] = useState(false);
   const [mode, setMode] = useState<ScannerMode>('qr');
 

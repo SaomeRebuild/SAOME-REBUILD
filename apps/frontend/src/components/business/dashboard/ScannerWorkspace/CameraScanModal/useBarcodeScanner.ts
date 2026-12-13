@@ -13,6 +13,8 @@ export interface ScannerOptions {
   torch?: boolean;
   /** qr: square frame + qr_code/linear formats; pdf417: wide frame + pdf417 format. */
   mode?: ScannerMode;
+  /** Normalized (0-1) decode region matching the on-screen scan frame. Defaults by mode in web binding. */
+  roi?: { x: number; y: number; width: number; height: number };
 }
 
 export function useBarcodeScanner(onSerial: (serial: string) => void) {
