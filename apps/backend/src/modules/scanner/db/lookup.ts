@@ -22,6 +22,8 @@ export interface ScannerHolderRow {
 export interface ScannerLookupJoin {
   holder: ScannerHolderRow;
   template: TemplatesRow;
+  /** Public R2 base URL for read URLs (env.R2_PUBLIC_URL, resolved by the caller). */
+  r2PublicUrl?: string;
 }
 
 /** Serial = barcode_value, else pass_identifier, else holder id (UUID). */

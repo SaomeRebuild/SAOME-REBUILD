@@ -68,6 +68,26 @@ export const scannerLookupResponseSchema = z.object({
   templateName: z.string(),
   currency: z.enum(['TWD', 'ZAR']).nullable(),
   stampGridRows: z.number().int().min(1).max(4).nullable(),
+  /** Stamp icon id (null when the template has no stamp icon configured). */
+  stampIconId: z.string().nullable(),
+  /** Icon tint used when the scanner recomposes the strip (hex, with '#'). */
+  stampIconColor: z.string().nullable(),
+  /** Template background image proxy URL (null when the template uses a color). */
+  stampBackgroundImageUrl: z.string().nullable(),
+  /** Template background color used when no background image is set. */
+  stampBackgroundColor: z.string().nullable(),
+  /** Public proxy URL of the CURRENT `stamp-{fillCount}.png` (null when none uploaded). */
+  stampBackgroundUrl: z.string().nullable(),
+  /** How the stamp card earns stamps (null for other card types). */
+  stampAccrualMode: z.enum(['per_stamp', 'per_visit', 'per_spend']).nullable(),
+  /** The stamp reward configuration (null when the template has none). */
+  stampReward: z.object({
+    rewardType: z.enum(['amount_off', 'percent_off']),
+    rewardValue: z.number().positive(),
+    maxDiscountAmount: z.number().min(0).nullable(),
+  }).nullable(),
+  /** Stamp rewards the holder may redeem right now. */
+  availableStampRewards: z.number().int().min(0),
   description: z.string().nullable(),
   backFields: z.array(z.object({ label: z.string(), value: z.string() })),
   snapshot: passValuesSnapshotSchema,
@@ -86,6 +106,9 @@ export const SCANNER_OPERATION_KINDS = [
   'gift_spend',
   'manual_adjust',
   'refund',
+  'stamp_checkout',
+  'unstamp',
+  'stamp_refund',
 ] as const;
 export const scannerOperationKindSchema = z.enum(SCANNER_OPERATION_KINDS);
 export type ScannerOperationKind = z.infer<typeof scannerOperationKindSchema>;
@@ -112,6 +135,14 @@ export const scannerOperationRequestSchema = z
     delta: z.number().finite().optional(),
     /** Required for manual_adjust and refund (audit reason). */
     reason: z.string().trim().min(1).max(240).optional(),
+    /** Stamp rewards used on this transaction (stamp_checkout). */
+    rewardsToUse: z.number().int().min(0).max(100).optional(),
+    /** Simulated payment method chosen at the counter (not written to the ledger). */
+    paymentMethod: z.enum(['cash', 'card']).optional(),
+    /** stampBalance a refund should reverse (stamp_refund). */
+    stampBalanceToReverse: nonNegativeAmount.optional(),
+    /** Redeemed rewards a refund should reverse (stamp_refund). */
+    rewardsToReverse: z.number().int().min(0).optional(),
     idempotencyKey: z.string().uuid(),
   })
   .superRefine((req, ctx) => {
@@ -119,6 +150,8 @@ export const scannerOperationRequestSchema = z
       if (!cond) ctx.addIssue({ code: z.ZodIssueCode.custom, path: [path], message: msg });
     };
     if (req.kind === 'checkout' || req.kind === 'refund') need(req.amount !== undefined && req.amount > 0, 'amount', 'amount is required');
+    if (req.kind === 'stamp_checkout') need(req.amount !== undefined && req.amount > 0, 'amount', 'amount is required');
+    if (req.kind === 'stamp_refund') need(req.amount !== undefined && req.amount > 0, 'amount', 'amount is required');
     if (req.kind === 'membership_discount_checkout') {
       need(req.amount !== undefined && req.amount > 0, 'amount', 'amount is required');
       need(req.discountPercent !== undefined && req.discountPercent > 0 && req.discountPercent < 100, 'discountPercent', 'discountPercent must be between 0 and 100 exclusive');
@@ -148,3 +181,22 @@ export type ScannerOperationResponse = z.infer<typeof scannerOperationResponseSc
 export function scannerDeltaIdempotencyKey(operationKey: string, index: number): string {
   return `${operationKey}#${index}`;
 }
+
+/**
+ * Request for `POST /api/scanner/operation/pass-background`.
+ *
+ * `fillCount` is the strip index (`0..STAMP_FILL_CAP`) the client just
+ * composed and uploaded; the backend only re-points the pass at it.
+ */
+export const scannerBackgroundRequestSchema = z.object({
+  serial: scannerSerialSchema,
+  fillCount: z.number().int().min(0).max(15),
+});
+export type ScannerBackgroundRequest = z.infer<typeof scannerBackgroundRequestSchema>;
+
+export const scannerBackgroundResponseSchema = z.object({
+  passHolderId: z.string(),
+  /** The per-pass strip URL now set on the Wallet pass. */
+  urlToBackground: z.string(),
+});
+export type ScannerBackgroundResponse = z.infer<typeof scannerBackgroundResponseSchema>;

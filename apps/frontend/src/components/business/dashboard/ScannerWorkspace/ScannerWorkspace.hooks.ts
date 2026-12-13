@@ -52,6 +52,8 @@ export function useScannerOperation(onDone: (res: ScannerOperationResponse) => v
         serial, kind: draft.kind, amount: draft.amount, discountPercent: draft.discountPercent,
         pointsToSpend: draft.pointsToSpend, stamps: draft.stamps,
         metric: draft.metric as never, delta: draft.delta, reason: draft.reason,
+        rewardsToUse: draft.rewardsToUse, paymentMethod: draft.paymentMethod,
+        stampBalanceToReverse: draft.stampBalanceToReverse, rewardsToReverse: draft.rewardsToReverse,
         idempotencyKey: idempotencyKey as never,
       } as never);
       onDone(res); setToast(true);

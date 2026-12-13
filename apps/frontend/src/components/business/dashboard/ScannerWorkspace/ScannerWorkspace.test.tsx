@@ -24,7 +24,7 @@ vi.mock('@/services/scannerService', () => ({
     lookup: vi.fn(async () => ({
       holder: { id:'h1', name:'Wang', phoneCountryCode:'+886', phoneNumber:'0912', email:'a@b.c', birthday:'1990-12-01' },
       passHolderId:'h1', passIdentifier:'p1', cardType:'reward_card', templateId:'t1', templateName:'Rewards',
-      currency:'TWD', stampGridRows:null, description:null, backFields:[{label:'Discount', value:'VIP 95'}],
+      currency:'TWD', stampGridRows:null, stampAccrualMode:null, stampReward:null, availableStampRewards:0, description:null, backFields:[{label:'Discount', value:'VIP 95'}],
       snapshot:{ metrics:{giftPoints:0,pointsBalance:10,carryoverBalance:0,spendAccumulated:100,visitCount:1,stampCount:0,stampRewardsRedeemed:0,stampBalance:0,rewardBalance:0,multipassBalance:0,cashbackBalance:0}, expiryDate:null },
       lastVisitAt:null, earnRule:{kind:'reward-per-spend',estimatedPoints:null,tierPercent:null,label:''}, recentEvents:[],
     })),

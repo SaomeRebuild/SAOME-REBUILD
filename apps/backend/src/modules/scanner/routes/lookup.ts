@@ -15,5 +15,5 @@ export const scannerLookupRoute = new Hono<HonoEnv>()
     const parsed = scannerLookupRequestSchema.safeParse(body);
     if (!parsed.success) throw new ValidationError('common.error.validationFailed', { issues: parsed.error.issues.map(i=>({path:i.path.join('.'), i18nKey:i.message})) });
     const sql = await getDbForRequest(c);
-    return c.json(await lookupBySerial(sql, parsed.data.serial, user.tenantId));
+    return c.json(await lookupBySerial(sql, parsed.data.serial, user.tenantId, c.env.R2_PUBLIC_URL));
   });

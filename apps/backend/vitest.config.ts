@@ -127,6 +127,10 @@ export default defineWorkersConfig({
       '@saome/shared/schemas/passValues': path.resolve(__dirname, '../../packages/shared/schemas/passValues.ts'),
       '@saome/shared/schemas/scanner': path.resolve(__dirname, '../../packages/shared/schemas/scanner.ts'),
       '@saome/shared/logic/scannerActions': path.resolve(__dirname, '../../packages/shared/logic/scannerActions.ts'),
+      // 2026-12-14 - Stamp reward math + stamp accrual helpers used by the
+      // scanner service. Value imports need EXPLICIT `.ts` entries (Rule 016).
+      '@saome/shared/logic/stampReward': path.resolve(__dirname, '../../packages/shared/logic/stampReward.ts'),
+      '@saome/shared/logic/stampCard': path.resolve(__dirname, '../../packages/shared/logic/stampCard.ts'),
       '@saome/shared/schemas/': path.resolve(__dirname, '../../packages/shared/schemas/'),
       '@saome/shared/schemas': path.resolve(__dirname, '../../packages/shared/schemas/index.ts'),
       '@saome/shared/types/': path.resolve(__dirname, '../../packages/shared/types/'),

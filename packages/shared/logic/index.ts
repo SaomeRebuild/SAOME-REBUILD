@@ -26,3 +26,5 @@ export * from './spendTier';
 export * from './visitCount';
 export * from './multipassTier';
 export * from './scannerActions';
+export * from './stampReward';
+export * from './paymentSimulation';

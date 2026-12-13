@@ -27,7 +27,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { updatePassValues } from '../passcreator';
+import { updatePassBackground, updatePassValues } from '../passcreator';
 import { BadGatewayError } from '../saomeError';
 import {
   VALID_ENV,
@@ -98,6 +98,33 @@ describe('updatePassValues — method and URL', () => {
     expect(fetchSpy.mock.calls[0]?.[0]).toContain(
       'weird%2Fid%20with%20space',
     );
+  });
+});
+
+describe('updatePassBackground — per-pass strip override', () => {
+  it('PATCHes /api/v3/pass/{identifier} with data.urlToBackground', async () => {
+    fetchSpy.mockResolvedValueOnce(makeResponse({ status: 200, body: { success: true } }));
+    const url = 'https://cdn.example.com/api/pass-templates/t1/stamp-image/3?v=abcdef123456';
+
+    const ok = await updatePassBackground(VALID_ENV, IDENTIFIER, url);
+
+    expect(ok).toBe(true);
+    const [target, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    expect(target).toBe(`https://app.passcreator.com/api/v3/pass/${IDENTIFIER}?async=false`);
+    expect(init.method).toBe('PATCH');
+    expect(JSON.parse(String(init.body))).toEqual({ data: { urlToBackground: url } });
+  });
+
+  it('returns false for an empty URL without calling the API', async () => {
+    expect(await updatePassBackground(VALID_ENV, IDENTIFIER, '')).toBe(false);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('surfaces an upstream failure as BadGatewayError', async () => {
+    fetchSpy.mockResolvedValueOnce(
+      makeResponse({ status: 500, body: { success: false, errors: [{ message: 'boom' }] } }),
+    );
+    await expect(updatePassBackground(VALID_ENV, IDENTIFIER, 'https://x/y.png')).rejects.toBeInstanceOf(BadGatewayError);
   });
 });
 

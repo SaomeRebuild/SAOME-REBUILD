@@ -12,6 +12,8 @@ export {
   scannerOperationKindSchema,
   scannerOperationRequestSchema,
   scannerOperationResponseSchema,
+  scannerBackgroundRequestSchema,
+  scannerBackgroundResponseSchema,
   scannerDeltaIdempotencyKey,
   SCANNER_OPERATION_KINDS,
 } from '@saome/shared/schemas/scanner';
@@ -25,4 +27,6 @@ export type {
   ScannerOperationKind,
   ScannerOperationRequest,
   ScannerOperationResponse,
+  ScannerBackgroundRequest,
+  ScannerBackgroundResponse,
 } from '@saome/shared/schemas/scanner';

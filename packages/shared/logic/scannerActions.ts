@@ -6,7 +6,8 @@
  * See runs/decisions/2026-12-10-pass-scanner-event-semantics.md (Q1-Q6).
  */
 
-import { calculateStampCard } from './stampCard';
+import { calculateStampCard, computeStampEarn, resolveStampAccrualMode } from './stampCard';
+import { computeStampRewardDiscount } from './stampReward';
 import {
   normalizeCashbackTiers,
   normalizeDiscountTiers,
@@ -38,13 +39,19 @@ export interface ScannerTemplateSettings {
   stampAccrualMode?: 'per_stamp' | 'per_visit' | 'per_spend' | null;
   stampsPerSpendAmount?: number | null;
   stampsPerSpendStamps?: number | null;
+  stampsPerVisitCount?: number | null;
+  stampsPerVisitStamps?: number | null;
+  rewardType?: 'amount_off' | 'percent_off' | null;
+  rewardValue?: number | null;
+  maxDiscountAmount?: number | null;
   multipassAccrualMode?: 'per_stamp' | 'per_visit' | 'per_spend' | null;
   multipassTiers?: Array<{ perSpendAmount?: number | null; perSpendStamps?: number | null }>;
 }
 
 export type ScannerOperationKind =
   | 'checkout' | 'membership_discount_checkout' | 'visit' | 'stamp'
-  | 'redeem_stamp_reward' | 'gift_spend' | 'manual_adjust' | 'refund';
+  | 'redeem_stamp_reward' | 'gift_spend' | 'manual_adjust' | 'refund'
+  | 'stamp_checkout' | 'unstamp' | 'stamp_refund';
 
 export interface ScannerActionInput {
   cardType: CardType | null;
@@ -58,6 +65,12 @@ export interface ScannerActionInput {
   stamps?: number;
   metric?: PassValueMetric;
   delta?: number;
+  /** Number of stamp rewards used on this transaction (stamp_checkout). */
+  rewardsToUse?: number;
+  /** How much of stampBalance a refund should reverse (stamp_refund). */
+  stampBalanceToReverse?: number;
+  /** How many redeemed rewards a refund should reverse (stamp_refund). */
+  rewardsToReverse?: number;
   lastVisitAt?: string | null;
   now: string;
 }
@@ -127,11 +140,50 @@ export function computeScannerDeltas(input: ScannerActionInput): ScannerActionRe
   const fail = (code: Extract<ScannerActionResult, { ok: false }>['code'], message: string): ScannerActionResult => ({ ok: false, code, message });
 
   const amount = input.amount ?? 0;
-  if ((kind === 'checkout' || kind === 'membership_discount_checkout' || kind === 'refund') && !(amount > 0)) {
+  if ((kind === 'checkout' || kind === 'membership_discount_checkout' || kind === 'refund'
+    || kind === 'stamp_checkout' || kind === 'stamp_refund') && !(amount > 0)) {
     return fail('invalid_input', 'A positive amount is required.');
   }
 
   switch (kind) {
+    case 'stamp_checkout': {
+      const calc = calculateStampCard(s.stampGridRows, metrics.stampCount, metrics.stampRewardsRedeemed);
+      const rewardsToUse = input.rewardsToUse ?? 0;
+      if (!Number.isInteger(rewardsToUse) || rewardsToUse < 0) return fail('invalid_input', 'Rewards to use must be a non-negative integer.');
+      if (rewardsToUse > 0) {
+        if (!calc) return fail('invalid_input', 'Stamp capacity is not configured.');
+        if (rewardsToUse > calc.availableRewards) return fail('no_reward_available', 'Not enough stamp rewards available.');
+      }
+      const reward = rewardsToUse > 0
+        ? computeStampRewardDiscount({
+          rewardType: s.rewardType, rewardValue: s.rewardValue, maxDiscountAmount: s.maxDiscountAmount,
+          rewardsToUse, subtotal: amount,
+        })
+        : { discount: 0, excessToBalance: 0, perReward: [] as number[] };
+      if (!reward) return fail('invalid_input', 'The stamp reward configuration is invalid.');
+      push('spendAccumulated', amount);
+      push('stampRewardsRedeemed', rewardsToUse);
+      push('stampBalance', reward.excessToBalance);
+      if (visitCounted) push('visitCount', 1);
+      estimatedPoints = reward.discount;
+      const earned = computeStampEarn({
+        mode: resolveStampAccrualMode(s), settings: s, amount, visitCounted,
+      });
+      push('stampCount', earned);
+      break;
+    }
+    case 'unstamp': {
+      const n = input.stamps ?? 1;
+      if (!Number.isInteger(n) || n <= 0) return fail('invalid_input', 'Stamps must be a positive integer.');
+      push('stampCount', -n);
+      break;
+    }
+    case 'stamp_refund': {
+      push('spendAccumulated', -amount);
+      if (input.stampBalanceToReverse) push('stampBalance', -input.stampBalanceToReverse);
+      if (input.rewardsToReverse) push('stampRewardsRedeemed', -input.rewardsToReverse);
+      break;
+    }
     case 'visit': {
       if (visitCounted) push('visitCount', 1);
       break;

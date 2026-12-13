@@ -76,7 +76,7 @@ function makeMockR2(objects: Record<string, ReturnType<typeof makeR2Object> | nu
 }
 
 function makeApp(r2: ReturnType<typeof makeMockR2>) {
-  const route = createGetTemplateStampImageRoute(FILL_COUNT);
+  const route = createGetTemplateStampImageRoute();
   const app = new Hono<HonoEnv>().onError(errorHandler).route('/', route);
   const env = { ASSETS: r2 } as unknown as HonoEnv['Variables'];
   return { app, env };
@@ -93,7 +93,7 @@ beforeEach(() => {
 // =============================================================================
 // Test suite
 // =============================================================================
-describe('createGetTemplateStampImageRoute(0)', () => {
+describe('createGetTemplateStampImageRoute()', () => {
   it('(1) no uploaded stamp image → 204 (no body)', async () => {
     // audit row with tenantId but NO r2Key = template exists, no upload yet
     stubAudit({ tenantId: TENANT_A, r2Key: null });
@@ -145,7 +145,7 @@ describe('createGetTemplateStampImageRoute(0)', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('Content-Type')).toBe('image/png');
     expect(res.headers.get('Content-Length')).toBe('9'); // 'PNG-BYTES'.length
-    expect(res.headers.get('Cache-Control')).toBe('public, max-age=31536000, immutable');
+    expect(res.headers.get('Cache-Control')).toBe('public, max-age=300');
     const body = await res.text();
     expect(body).toBe('PNG-BYTES');
     expect(r2.get).toHaveBeenCalledWith(expectedKey);
@@ -180,5 +180,30 @@ describe('createGetTemplateStampImageRoute(0)', () => {
     expect(res.status).toBe(204);
     // Defensive: must not have called R2.get with a NULL-derived key.
     expect(r2.get).not.toHaveBeenCalled();
+  });
+
+  it('(7) uses fillCount from the URL, not a fixed one (regression 2026-12-14)', async () => {
+    // The route used to close over a factory argument and was mounted once
+    // with 0, so /stamp-image/2 served stamp-0.png bytes. The per-pass strip
+    // override pointed at stamp-2.png but the wallet rendered the 0 image.
+    const fillCount = 2;
+    const key2 = buildStampImageKey(TENANT_A, TEMPLATE_ID, fillCount);
+    stubAudit({ tenantId: TENANT_A, r2Key: key2 });
+    const r2 = makeMockR2({ [key2]: makeR2Object('image/png', 'STAMP-2-BYTES') });
+    const { app, env } = makeApp(r2);
+    const res = await app.request(`/${TEMPLATE_ID}/stamp-image/${fillCount}`, {}, env);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe('STAMP-2-BYTES');
+    expect(r2.get).toHaveBeenCalledWith(key2);
+    const auditCalls = vi.mocked(stampImagesDb.findStampImageAudit).mock.calls;
+    expect(auditCalls.at(-1)?.[1]).toBe(TEMPLATE_ID);
+    expect(auditCalls.at(-1)?.[2]).toBe(fillCount);
+  });
+
+  it('(8) fillCount out of range → 404, never 500', async () => {
+    const r2 = makeMockR2({});
+    const { app, env } = makeApp(r2);
+    const res = await app.request(`/${TEMPLATE_ID}/stamp-image/16`, {}, env);
+    expect(res.status).toBe(404);
   });
 });

@@ -377,6 +377,45 @@ export async function writeBackPassBarcode(
   return true;
 }
 
+/**
+ * Override the STRIP image of one already-issued pass.
+ *
+ * Why this is separate from `updatePassValues`: the strip image is not a
+ * template-bound runtime property. It is a per-pass visual override
+ * (`data.urlToBackground`, see `Passcreator/V3 end point/Pass/update-a-pass.md`),
+ * and the read-back verification in `updatePassValues` only compares
+ * `genericProperties` -- an image URL therefore cannot be verified the same
+ * way, and folding it into that contract would make every caller carry it.
+ *
+ * Preconditions owned by the caller:
+ *   - The template must have `images.backgroundDifferentForEachPass = true`
+ *     (the SAOME mapping always emits it), otherwise Passcreator ignores
+ *     the per-pass override.
+ *   - The URL must be publicly fetchable by Passcreator (the SAOME R2 proxy).
+ *
+ * @param env             Worker bindings (Passcreator API key).
+ * @param identifier      Per-pass identifier returned by `issuePass`.
+ * @param urlToBackground Public URL of the composed stamp card PNG.
+ * @returns `true` when Passcreator accepted the PATCH.
+ */
+export async function updatePassBackground(
+  env: unknown,
+  identifier: string,
+  urlToBackground: string,
+): Promise<boolean> {
+  if (urlToBackground === '') return false;
+  const e = requireEnv(env);
+  await passcreatorFetch(
+    e,
+    `/api/v3/pass/${encodeURIComponent(identifier)}?async=false`,
+    {
+      method: 'PATCH',
+      body: { data: { urlToBackground } },
+    },
+  );
+  return true;
+}
+
 function extractUpdateReadBack(parsed: unknown): {
   properties: Record<string, unknown>;
   expirationDate?: unknown;

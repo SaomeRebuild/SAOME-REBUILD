@@ -94,4 +94,5 @@ export {
   listPasses,
   updatePassValues,
   writeBackPassBarcode,
+  updatePassBackground,
 } from './passcreator/v3-pass';
