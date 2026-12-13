@@ -121,6 +121,13 @@ export function ScannerWorkspace() {
 
   const visitCountedNow = lk.data ? isVisitCounted(lk.data.lastVisitAt, new Date().toISOString()) : true;
 
+  // Scan success: fill the manual input first (visible/correctable), then lookup immediately.
+  // manual is independent state, so a not-found result keeps the scanned value for re-try.
+  const handleScannedSerial = (s: string) => {
+    setManual(s);
+    void lk.lookup(s);
+  };
+
   const submitSheet = async () => {
     if (!sheet || !lk.data) return;
     const res = await op.submit(lk.serial || lk.data.passIdentifier || '', sheet);
@@ -172,7 +179,7 @@ export function ScannerWorkspace() {
         </div>
       </div>
 
-      <CameraScanModal open={cameraOpen} onClose={() => setCameraOpen(false)} onSerial={(s) => void lk.lookup(s)} />
+      <CameraScanModal open={cameraOpen} onClose={() => setCameraOpen(false)} onSerial={handleScannedSerial} />
 
       {op.toast && <div role="status" className="fixed bottom-24 left-1/2 z-[9999] -translate-x-1/2 rounded-full bg-primary px-5 py-3 text-primary-foreground shadow-lg">{t('successToast')}</div>}
       {op.banner && <div role="alert" className="fixed inset-x-4 top-20 z-[9999] rounded-lg border border-destructive/40 bg-destructive p-4 text-destructive-foreground shadow-lg">{op.banner}</div>}
