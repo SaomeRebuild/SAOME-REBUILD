@@ -67,6 +67,10 @@ supabase/.temp/
 # mu-plugins: read-only reference, never commit
 mu-plugins/
 
+# Passcreator API reference docs (V3 endpoint notes etc.) — read-only
+# vendor reference, never commit.
+Passcreator/
+
 # Environment files
 .env
 .env.local
